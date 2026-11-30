@@ -1844,7 +1844,8 @@ export interface CampaignRow {
   failures?: { lead: string; name: string; to: string; status?: string; reason: string; detail?: string }[]
 }
 
-export type MetricStatus = 'queued' | 'sent' | 'delivered' | 'read' | 'undelivered' | 'bounced' | 'failed' | 'cancelled'
+/** `totalSent` = everything that went out; `sent` = went out, delivery report still awaited (shown as Pending) */
+export type MetricStatus = 'queued' | 'totalSent' | 'sent' | 'delivered' | 'read' | 'undelivered' | 'bounced' | 'failed' | 'cancelled'
 export type DeliveryMetrics = Record<MetricStatus, number | null>
 
 /** One line of a bulk send's "why it did not go through" breakdown. */

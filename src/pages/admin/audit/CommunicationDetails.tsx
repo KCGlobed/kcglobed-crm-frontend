@@ -272,7 +272,7 @@ export function CampaignAuditDetail({ entry }: { entry: AuditLogEntry }) {
       </div>
       <Variables values={snap.variables} />
       {report && (
-        <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-9">
           {STATUS_COLUMNS.map((s) => {
             const metrics = metricsOf({ metrics: campaign?.metrics, report })
             return (
@@ -286,10 +286,10 @@ export function CampaignAuditDetail({ entry }: { entry: AuditLogEntry }) {
           })}
         </div>
       )}
-      {snap.channel === 'email' && (campaign?.metrics?.delivered ?? null) === null && (
+      {snap.channel === 'email' && (campaign?.notReported ?? ['delivered']).includes('delivered') && (
         <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-800">
-          Email shows Delivered / Bounced as N/A: the mail server (Office 365) only tells the CRM it accepted each email (Sent).
-          Bounces go back to the sender mailbox and are not read by the CRM yet, so a bounced email still shows Sent here.
+          Email shows Delivered / Bounced as 0: the mail server (Office 365) only tells the CRM it accepted each email, so every
+          accepted email stays in Pending. Bounces go back to the sender mailbox and are not read by the CRM yet.
         </p>
       )}
       {campaignId && isSuperAdmin && (

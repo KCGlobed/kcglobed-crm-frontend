@@ -94,6 +94,7 @@ const ALL_LEAD_COLUMNS: LeadColumn[] = [
   {
     key: 'callAttempts',
     header: 'No. of Call Attempts',
+    sortable: true,
     exportKeys: [],
     align: 'center',
     render: (l) => {
