@@ -281,8 +281,8 @@ export function ExportLeadsModal({
             />
             <span className="text-xs text-slate-500">
               {stageCount > 0 && !stageError
-                ? `Adds ${stageCount} column${stageCount === 1 ? '' : 's'}: ${stageCount === 1 ? '' : '1st … '}${ordinal(stageCount)} Stage Change`
-                : `Optional, max ${MAX_STAGE_CHANGES}. One column per stage change, oldest first, as in the timeline.`}
+                ? `Adds ${stageCount * 2} columns: 1st Stage Change, 1st Remark${stageCount === 1 ? '' : ` … ${ordinal(stageCount)} Stage Change, ${ordinal(stageCount)} Remark`}`
+                : `Optional, max ${MAX_STAGE_CHANGES}. Each stage change, oldest first as in the timeline, with the notes added while the lead was at that stage.`}
             </span>
           </div>
           {stageError && <p className="mt-1 text-xs text-red-600">{stageError}</p>}
