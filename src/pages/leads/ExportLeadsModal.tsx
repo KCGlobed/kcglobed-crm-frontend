@@ -14,9 +14,16 @@ const EXPORT_LIMIT = 10_000
 // "Choose Columns": the last picked columns, remembered in this browser only
 const PICKED_KEY = 'crm.leadExport.columns'
 const GROUP_ORDER = ['Lead', 'Profile', 'Counsellor discussion', 'Custom fields']
+// "Stage changes up to": adds 1st … Nth Stage Change columns (backend caps it at 100)
+const MAX_STAGE_CHANGES = 100
 
 type Format = 'csv' | 'xlsx'
 type ColumnChoice = 'visible' | 'all' | 'custom'
+
+function ordinal(n: number): string {
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'
+  return `${n}${suffix}`
+}
 
 function readPicked(): string[] | null {
   try {
@@ -61,6 +68,7 @@ export function ExportLeadsModal({
   filters,
   visibleColumnKeys,
   total,
+  selectedIds,
 }: {
   open: boolean
   onClose: () => void
@@ -69,7 +77,10 @@ export function ExportLeadsModal({
   /** table columns currently shown, in order */
   visibleColumnKeys: string[]
   total?: number
+  /** the rows ticked in the list: only these are exported (the filters are then ignored) */
+  selectedIds?: string[]
 }) {
+  const selectedOnly = !!selectedIds?.length
   const accessToken = useAppSelector((s) => s.auth.accessToken)
   const [format, setFormat] = useState<Format>('xlsx')
   const [columns, setColumns] = useState<ColumnChoice>('visible')
@@ -104,16 +115,26 @@ export function ExportLeadsModal({
     keys: offered.filter((k) => (info.get(k)?.group ?? 'Lead') === group && (!q || labelOf(k).toLowerCase().includes(q))),
   })).filter((g) => g.keys.length)
   const exportKeys = columns === 'visible' ? visibleExportKeys : columns === 'all' ? allExportKeys : chosen
+  const [stageChanges, setStageChanges] = useState('')
+  const stageCount = stageChanges.trim() === '' ? 0 : Number(stageChanges)
+  const stageError = Number.isInteger(stageCount) && stageCount >= 0 && stageCount <= MAX_STAGE_CHANGES
+    ? null : `Enter a whole number from 1 to ${MAX_STAGE_CHANGES}`
 
   const onExport = async () => {
     setBusy(true)
     try {
-      const qs = new URLSearchParams(activeFilters)
+      // ticked rows go in a POST body: hundreds of ids would not fit in a URL
+      const qs = new URLSearchParams(selectedOnly ? [] : activeFilters)
       qs.set('format', format)
       qs.set('columns', exportKeys.join(','))
-      const res = await fetch(`${API_BASE_URL}/leads/export?${qs.toString()}`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      })
+      if (stageCount > 0) qs.set('stage_changes', String(stageCount))
+      const res = await fetch(`${API_BASE_URL}/leads/export?${qs.toString()}`, selectedOnly
+        ? {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ leadIds: selectedIds }),
+          }
+        : { headers: { Authorization: `Bearer ${accessToken}` } })
       if (!res.ok) throw { data: await res.json().catch(() => null) }
       if (res.status === 202) {
         const body = await res.json()
@@ -136,13 +157,15 @@ export function ExportLeadsModal({
       open={open}
       onClose={onClose}
       title="Export Leads"
-      description="Exports the leads matching your current search and filters, within your access."
+      description={selectedOnly
+        ? 'Exports only the leads you selected in the list, within your access.'
+        : 'Exports the leads matching your current search and filters, within your access.'}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={onExport} loading={busy} disabled={!exportKeys.length}>
+          <Button onClick={onExport} loading={busy} disabled={!exportKeys.length || !!stageError}>
             <Download className="h-3.5 w-3.5" /> Download
           </Button>
         </>
@@ -236,15 +259,48 @@ export function ExportLeadsModal({
           )}
         </div>
 
+        <div>
+          <label htmlFor="export-stage-changes" className="mb-1.5 block text-xs font-medium text-slate-600">
+            Stage changes up to
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              id="export-stage-changes"
+              type="number"
+              min={1}
+              max={MAX_STAGE_CHANGES}
+              step={1}
+              inputMode="numeric"
+              placeholder="e.g. 10"
+              value={stageChanges}
+              onChange={(e) => setStageChanges(e.target.value)}
+              className={cn(
+                'w-28 rounded-lg border px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-1',
+                stageError ? 'border-red-400 focus:ring-red-400' : 'border-slate-200 focus:border-brand-500 focus:ring-brand-500'
+              )}
+            />
+            <span className="text-xs text-slate-500">
+              {stageCount > 0 && !stageError
+                ? `Adds ${stageCount} column${stageCount === 1 ? '' : 's'}: ${stageCount === 1 ? '' : '1st … '}${ordinal(stageCount)} Stage Change`
+                : `Optional, max ${MAX_STAGE_CHANGES}. One column per stage change, oldest first, as in the timeline.`}
+            </span>
+          </div>
+          {stageError && <p className="mt-1 text-xs text-red-600">{stageError}</p>}
+        </div>
+
         <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-          {total !== undefined && (
+          {selectedOnly ? (
+            <p>
+              <b className="text-slate-800">{selectedIds.length.toLocaleString()}</b> selected lead{selectedIds.length === 1 ? '' : 's'} will be exported.
+            </p>
+          ) : total !== undefined && (
             <p>
               <b className="text-slate-800">{total.toLocaleString()}</b> lead{total === 1 ? '' : 's'} will be exported
               {total > EXPORT_LIMIT && ' — more than 10,000, so the file is prepared in the background and the download link (valid 24 hours) arrives in your notifications'}.
             </p>
           )}
           <p className="mt-0.5 text-slate-500">
-            {activeFilters.length ? `${activeFilters.length} filter${activeFilters.length === 1 ? '' : 's'} applied.` : 'No filters applied.'}{' '}
+            {selectedOnly ? 'Only the selected leads, whatever the filters.' : activeFilters.length ? `${activeFilters.length} filter${activeFilters.length === 1 ? '' : 's'} applied.` : 'No filters applied.'}{' '}
             All Columns include the student profile and counsellor discussion fields. The export is logged.
           </p>
         </div>
