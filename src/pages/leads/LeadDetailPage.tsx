@@ -29,6 +29,7 @@ import { Badge, StageBadge } from '../../components/ui/Badge'
 import { statusTone as messageTone } from '../../lib/status'
 import { Button } from '../../components/ui/Button'
 import { ProgressRing } from '../../components/ui/ProgressRing'
+import { LeadScore } from './LeadScore'
 import { ConfirmDialog, ErrorState, Skeleton } from '../../components/ui/feedback'
 import { Tabs } from '../../components/ui/misc'
 import { cn, formatDateTime, fullName, initials, parseApiError, timeAgo } from '../../lib/utils'
@@ -544,18 +545,8 @@ export default function LeadDetailPage() {
                 </div>
               </div>
 
-              {/* Lead Score alone at the right corner; profile completion lives on the avatar */}
-              <div className="flex items-center gap-4" data-testid="lead-scores">
-                <ProgressRing
-                  value={lead.score ?? 0}
-                  tone="brand"
-                  label="Lead Score"
-                  testId="lead-score-ring"
-                  title={`Profile ${lead.profileCompletion ?? 0}% × ${(lead.scoreWeights ?? { profile: 50, discussion: 50 }).profile}% + Discussion ${lead.discussionCompletion ?? 0}% × ${(lead.scoreWeights ?? { profile: 50, discussion: 50 }).discussion}%`}
-                >
-                  <span className="text-lg font-bold tabular-nums text-slate-800">{lead.score ?? 0}</span>
-                </ProgressRing>
-              </div>
+              {/* Lead Score at the right corner: ring, band and the A / B / C / D split; profile completion lives on the avatar */}
+              <LeadScore lead={lead} />
             </div>
 
             {/* line one: lead work on the left, assignment / edit / delete on the right; line two: messaging */}

@@ -21,6 +21,7 @@ import { Modal } from '../../components/ui/Modal'
 import { ConfirmDialog } from '../../components/ui/feedback'
 import { Checkbox, FormField, Input, Select } from '../../components/ui/fields'
 import { camelKey, cn, formatDate, parseApiError } from '../../lib/utils'
+import { SCORE_RULE_OPTIONS } from '../../lib/leadScore'
 import { SubStagesEditor, type SubStageDraft } from './SubStagesEditor'
 import { StageReassignModal } from './StageReassignModal'
 import { ExportMaskingTab } from './ExportMaskingTab'
@@ -97,6 +98,10 @@ const CONFIGS: MasterConfig[] = [
       { key: 'isActive', label: 'Active', type: 'boolean' },
       // Analytics → Sales funnel steps (in stage order)
       { key: 'inFunnel', label: 'Show in Sales funnel (Analytics)', type: 'boolean' },
+      // Lead Score block A for a lead on the stage itself; each sub-stage has its own points below
+      { key: 'scorePoints', label: 'Lead Score points when the lead has no sub-stage (0–40)', type: 'number' },
+      { key: 'scoreRule', label: 'Lead Score rule when the lead has no sub-stage', type: 'select', options: SCORE_RULE_OPTIONS },
+      { key: 'scoreCap', label: 'Lead Score cap % (only for the Cap rule)', type: 'number' },
       { key: 'subStages', label: 'Sub-stages', type: 'subStages' },
     ],
     columns: [
@@ -309,6 +314,9 @@ function MasterModal({
           name: s.name.trim(),
           counsellorAction: s.counsellorAction?.trim() || undefined,
           isActive: s.isActive,
+          scorePoints: s.scorePoints ?? 0,
+          scoreRule: s.scoreRule ?? 'score',
+          scoreCap: (s.scoreRule ?? 'score') === 'cap' ? (s.scoreCap ?? null) : null,
         }))
         continue
       }
