@@ -219,12 +219,41 @@ export interface Cohort {
   status: 'planned' | 'open' | 'closed' | 'completed'
 }
 
+/** Lead Score rule of a stage / sub-stage: score = A+B+C+D · dead = 0% · won = 100% · cap = the sum, at most scoreCap */
+export type ScoreRule = 'score' | 'dead' | 'won' | 'cap'
+
 export interface SubStage {
   _id: string
   name: string
   counsellorAction?: string
   isActive: boolean
+  /** Lead Score block A (Masters only): stage points out of 40, the rule, and the cap % of a "cap" rule */
+  scorePoints?: number
+  scoreRule?: ScoreRule
+  scoreCap?: number | null
 }
+
+export interface ScoreBlock {
+  points: number
+  max: number
+  parts?: Record<string, { points: number; max: number }>
+}
+
+/** The lead page's Lead Score split ("CRM Lead Score Logic") */
+export interface ScoreBreakdown {
+  rule: ScoreRule
+  cap: number | null
+  /** Stage / Sub Stage (40) */
+  a: ScoreBlock & { stage?: string | null; subStage?: string | null }
+  /** Counsellor Discussion (30) */
+  b: ScoreBlock
+  /** Call Response (15) */
+  c: ScoreBlock
+  /** Student Profile (15) */
+  d: ScoreBlock
+}
+
+export type ScoreBand = 'Won' | 'Hot' | 'Warm' | 'Cold' | 'Dead' | 'Nurture'
 
 export interface Stage {
   _id: string
@@ -237,6 +266,10 @@ export interface Stage {
   isSystem?: boolean
   /** Analytics → Sales funnel step */
   inFunnel?: boolean
+  /** Lead Score block A for a lead on this stage with no sub-stage (Masters only) */
+  scorePoints?: number
+  scoreRule?: ScoreRule
+  scoreCap?: number | null
   subStages?: SubStage[]
 }
 
@@ -342,8 +375,9 @@ export interface Lead {
   customFieldsCompletion?: number
   /** the 27 Counsellor Discussion fields filled % — only sent by the new backend */
   discussionCompletion?: number
-  /** Lead Score weights (percent, total 100): profile completion vs counsellor discussion */
-  scoreWeights?: { profile: number; discussion: number }
+  /** Lead Score band and its A / B / C / D split — the lead page only (not on list rows) */
+  scoreBand?: ScoreBand
+  scoreBreakdown?: ScoreBreakdown
   optedOut?: { sms: boolean; email: boolean }
   isOverdue?: boolean
   ownerActive?: boolean | null
@@ -1844,7 +1878,8 @@ export interface CampaignRow {
   failures?: { lead: string; name: string; to: string; status?: string; reason: string; detail?: string }[]
 }
 
-export type MetricStatus = 'queued' | 'sent' | 'delivered' | 'read' | 'undelivered' | 'bounced' | 'failed' | 'cancelled'
+/** `totalSent` = everything that went out; `sent` = went out, delivery report still awaited (shown as Pending) */
+export type MetricStatus = 'queued' | 'totalSent' | 'sent' | 'delivered' | 'read' | 'undelivered' | 'bounced' | 'failed' | 'cancelled'
 export type DeliveryMetrics = Record<MetricStatus, number | null>
 
 /** One line of a bulk send's "why it did not go through" breakdown. */

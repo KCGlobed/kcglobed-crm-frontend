@@ -672,6 +672,11 @@ export default function LeadsListPage() {
                 </Button>
               </>
             )}
+            {can(user, 'leads', 'export') && (
+              <Button size="sm" variant="outline" onClick={() => setExportOpen(true)}>
+                <Download className="h-3.5 w-3.5" /> Export
+              </Button>
+            )}
             <Button size="sm" variant="ghost" onClick={clearSelection}>
               Clear
             </Button>
@@ -717,6 +722,8 @@ export default function LeadsListPage() {
           filters={params}
           visibleColumnKeys={columnPrefs.visibleKeys}
           total={total}
+          // ticked rows → only those; "select all N matching" → the whole filtered list, as before
+          selectedIds={allMatching ? undefined : selected}
         />
       )}
       {filterOpen && meta && (

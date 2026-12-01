@@ -409,7 +409,7 @@ function CampaignReport({ id, onClose }: { id: string; onClose: () => void }) {
         <Skeleton className="h-32 w-full" />
       ) : (
         <div className="space-y-3">
-          <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-9">
             {STATUS_COLUMNS.map((s) => (
               <div key={s.key} className="rounded-lg border border-slate-200 p-2 text-center" title={s.title}>
                 <p className="text-lg font-semibold">
@@ -435,10 +435,10 @@ function CampaignReport({ id, onClose }: { id: string; onClose: () => void }) {
               </Button>
             )}
           </div>
-          {c.channel === 'email' && metrics.delivered === null && (
+          {c.channel === 'email' && c.notReported?.includes('delivered') && (
             <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              Delivered and Bounced show N/A: the mail server only tells the CRM that it accepted the email (Sent). Bounces come back to the
-              sender mailbox and are not read by the CRM yet.
+              Delivered and Bounced show 0: the mail server only tells the CRM that it accepted the email, so every accepted email stays in
+              Pending. Bounces come back to the sender mailbox and are not read by the CRM yet.
             </p>
           )}
           <ReasonBreakdown reasons={c.reasons ?? []} active={reason} onPick={setReason} />
@@ -507,7 +507,7 @@ function CampaignsTab() {
   if (isLoading) return <Skeleton className="h-40 w-full" />
   if (!data?.data.length)
     return <EmptyState title="No bulk sends yet" description="Select leads on the lead list, then Bulk SMS or Bulk Email." />
-  // every status as the gateway's report shows it (Sent = accepted, no final word yet); N/A = the channel cannot report it
+  // Delivered = Sent − Undelivered − Bounced − Failed − Cancelled − Pending (Pending = went out, no final word yet); N/A = the channel cannot report it
   return (
     <>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
