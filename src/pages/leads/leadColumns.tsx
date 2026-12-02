@@ -95,7 +95,7 @@ const ALL_LEAD_COLUMNS: LeadColumn[] = [
     key: 'callAttempts',
     header: 'No. of Call Attempts',
     sortable: true,
-    exportKeys: [],
+    exportKeys: ['callAttempts'],
     align: 'center',
     render: (l) => {
       if (l.callsCount === undefined || l.callsCount === null) return text(null)
