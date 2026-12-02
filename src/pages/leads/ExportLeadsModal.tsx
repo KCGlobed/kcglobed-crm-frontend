@@ -87,16 +87,19 @@ export function ExportLeadsModal({
   const [busy, setBusy] = useState(false)
 
   const { columns: leadColumns } = useLeadColumns()
-  // HIDDEN for now: the Meta lead ID export key goes with the hidden Meta columns (see leadColumns.tsx)
-  const allExportKeys = [...new Set([...leadColumns.flatMap((c) => c.exportKeys), 'subStage', 'channel'])]
+  // Column names and groups as the export file heads them (sent by the backend with the filter fields)
+  const { data: meta } = useFilterFieldsQuery()
+  const serverColumns = meta?.data.exportColumns ?? []
+  const info = new Map(serverColumns.map((c) => [c.key, c]))
+  // every column the backend can export: the table's first (in its order), then the ones the table has no column
+  // for (e.g. Partner, Stage Timeline, the hidden Meta / Tags columns, text profile and discussion fields)
+  const allExportKeys = [...new Set([
+    ...leadColumns.flatMap((c) => c.exportKeys), 'subStage', 'channel', ...serverColumns.map((c) => c.key),
+  ])]
   const visibleExportKeys = leadColumns.filter((c) => visibleColumnKeys.includes(c.key))
     .sort((a, b) => visibleColumnKeys.indexOf(a.key) - visibleColumnKeys.indexOf(b.key))
     .flatMap((c) => c.exportKeys)
   const activeFilters = [...filters.entries()].filter(([k, v]) => v && !['page', 'page_size', 'sort_by', 'sort_order'].includes(k))
-
-  // Column names and groups as the export file heads them (sent by the backend with the filter fields)
-  const { data: meta } = useFilterFieldsQuery()
-  const info = new Map((meta?.data.exportColumns ?? []).map((c) => [c.key, c]))
   const labelOf = (key: string) => info.get(key)?.label ?? key
   // every column offered, the table's visible ones first (in the table's order), then the rest
   const offered = [...new Set([...visibleExportKeys, ...allExportKeys])]
