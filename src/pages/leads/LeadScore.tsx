@@ -22,6 +22,10 @@ const BAND_ACTION: Record<ScoreBand, string> = {
   Dead: 'No calls. Kept for reports only',
 }
 
+/** Hidden from the UI for now (code kept): set to true to show again */
+const SHOW_SCORE_SPLIT: boolean = false // Stage / Discussion / Calls / Profile bars + the "Dead: ..." rule line
+const SHOW_SCORE_BAND: boolean = false // Hot / Warm / Cold / ... badge under the ring
+
 const BLOCKS: { key: 'a' | 'b' | 'c' | 'd'; label: string; name: string }[] = [
   { key: 'a', label: 'Stage', name: 'Lead Stage and Sub Stage' },
   { key: 'b', label: 'Discussion', name: 'Counsellor Discussion' },
@@ -78,7 +82,7 @@ export function LeadScore({ lead }: { lead: Lead }) {
   const note = split ? ruleNote(split, sum) : null
   return (
     <div className="flex items-center gap-4" data-testid="lead-scores">
-      {split && (
+      {SHOW_SCORE_SPLIT && split && (
         <div className="w-44 space-y-1" data-testid="lead-score-split">
           {BLOCKS.map(({ key, label, name }) => {
             const block = split[key]
@@ -116,7 +120,7 @@ export function LeadScore({ lead }: { lead: Lead }) {
         >
           <span className="text-lg font-bold tabular-nums text-slate-800">{lead.score ?? 0}</span>
         </ProgressRing>
-        {band && (
+        {SHOW_SCORE_BAND && band && (
           <span title={BAND_ACTION[band]} data-testid="lead-score-band">
             <Badge tone={BAND_TONE[band]}>{band}</Badge>
           </span>
