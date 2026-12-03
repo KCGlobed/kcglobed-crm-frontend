@@ -84,6 +84,13 @@ const NO_LEADS_ACCESS_HINT = 'Grant View on the Leads module to add this user to
 const TPL = 'tpl:'
 
 const refId = (v: User['team'] | User['reportingManager']) => (typeof v === 'object' && v ? v._id : ((v as string) ?? ''))
+/** A saved team / manager as an option: the pickers list what the caller's data scope holds, so one outside it is
+ *  added back and the user saves as they are. */
+const savedRef = (v: User['team'] | User['reportingManager'], listed: { _id: string }[] | undefined) => {
+  const id = refId(v)
+  if (!id || !listed || listed.some((o) => o._id === id)) return null
+  return { _id: id, name: typeof v === 'object' && v ? v.name : 'Current' }
+}
 
 /**
  * Create / edit a user (SOW Admin & User Management + Go-live §2):
@@ -105,6 +112,8 @@ export function UserFormDrawer({ open, onClose, user }: { open: boolean; onClose
   const teamChoices = useMemo(() => teamsInOrder(teams?.data ?? []), [teams])
   const { data: templates } = useListTemplatesQuery(undefined, { skip: !superAdmin })
   const { data: userOptions } = useUserOptionsQuery()
+  const savedTeam = savedRef(user?.team, teams?.data)
+  const savedManager = savedRef(user?.reportingManager, userOptions?.data)
   const [createUser, { isLoading: creating }] = useCreateUserMutation()
   const [updateUser, { isLoading: updating }] = useUpdateUserMutation()
   const [setPermissions, { isLoading: savingPerms }] = useSetUserPermissionsMutation()
@@ -338,6 +347,7 @@ export function UserFormDrawer({ open, onClose, user }: { open: boolean; onClose
             >
               <Select {...register('team')}>
                 <option value="">No team</option>
+                {savedTeam && <option value={savedTeam._id}>{savedTeam.name}</option>}
                 {teamChoices.map(({ team, label }) => (
                   <option key={team._id} value={team._id}>
                     {label}
@@ -349,6 +359,7 @@ export function UserFormDrawer({ open, onClose, user }: { open: boolean; onClose
             <FormField label="Reporting manager">
               <Select {...register('reportingManager')}>
                 <option value="">None</option>
+                {savedManager && <option value={savedManager._id}>{savedManager.name}</option>}
                 {userOptions?.data
                   .filter((u) => u._id !== user?._id)
                   .map((u) => (

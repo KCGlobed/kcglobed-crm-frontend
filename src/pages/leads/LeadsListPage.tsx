@@ -407,7 +407,7 @@ export default function LeadsListPage() {
     <>
       <PageHeader
         title="Leads"
-        description={data ? `${total} leads ${admin ? 'in the CRM' : 'assigned to you'} · auto-refreshes every 30 s` : undefined}
+        description={data ? `${total} leads ${admin ? 'in the CRM' : user?.dataScope === 'own' ? 'assigned to you' : 'in your team'} · auto-refreshes every 30 s` : undefined}
         actions={
           <>
             {canCall && callableIds.length > 0 && (

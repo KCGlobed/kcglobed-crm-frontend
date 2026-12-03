@@ -113,6 +113,10 @@ export function FollowUpFormModal({ leadId, ownerId, task, onClose }: Props) {
         {canAssignOthers ? (
           <FormField label="Assignee" error={errors.assignee}>
             <Select value={assignee} aria-invalid={!!errors.assignee} onChange={(e) => setAssignee(e.target.value)}>
+              {/* the list holds the people in the caller's data scope: a saved assignee outside it stays listed */}
+              {task && users && !users.data.some((u) => u._id === task.assignee._id) && (
+                <option value={task.assignee._id}>{task.assignee.name}</option>
+              )}
               {users?.data.map((u) => (
                 <option key={u._id} value={u._id}>
                   {u.name}
