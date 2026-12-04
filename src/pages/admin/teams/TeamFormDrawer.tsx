@@ -274,6 +274,11 @@ export function TeamFormDrawer({ open, onClose, team, defaultParent, onSaved }: 
               <option value="">
                 {isSubTeam ? `Same as department${inheritedManagerName ? ` (${inheritedManagerName})` : ''}` : 'No manager'}
               </option>
+              {/* the list holds the people in the caller's data scope: a saved manager outside it stays listed, so
+                  the unit saves as it is */}
+              {team?.manager && users && !users.data.some((u) => u._id === team.manager?._id) && (
+                <option value={team.manager._id}>{team.manager.name}</option>
+              )}
               {users?.data.map((u) => (
                 <option key={u._id} value={u._id}>
                   {u.name}

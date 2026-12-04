@@ -327,6 +327,7 @@ export interface Lead {
     campaign?: string
     term?: string
     content?: string
+    searchTerm?: string
     landingPage?: string
     referrer?: string
   }

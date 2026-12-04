@@ -334,6 +334,7 @@ function OverviewTab({
           <DetailRow label="UTM Medium" value={lead.utm?.medium} />
           <DetailRow label="UTM Campaign" value={lead.utm?.campaign} />
           <DetailRow label="UTM Term" value={lead.utm?.term} />
+          <DetailRow label="UTM Search Term" value={lead.utm?.searchTerm} />
           <DetailRow label="UTM Content" value={lead.utm?.content} />
           <DetailRow label="Landing Page" value={lead.utm?.landingPage} />
           <DetailRow label="Referrer" value={lead.utm?.referrer} />
