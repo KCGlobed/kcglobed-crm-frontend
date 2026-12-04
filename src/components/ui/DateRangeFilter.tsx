@@ -29,7 +29,7 @@ interface DateRangeFilterProps {
 
 /**
  * The compact "Created Date" filter of every list: one button that opens a small panel with a
- * start / end date, the usual presets (today, last 7 / 30 days, this month) and Clear / Done.
+ * start / end date, the usual presets (today, yesterday, last 7 / 30 days, this month) and Clear / Done.
  * The button shows the range while one is set.
  */
 export function DateRangeFilter({
@@ -53,6 +53,7 @@ export function DateRangeFilter({
     withTime ? onChange(nextFrom, nextTo, nextFrom ? nextFromTime : '', nextTo ? nextToTime : '') : onChange(nextFrom, nextTo)
   const presets = [
     ['Today', isoDay(), isoDay()],
+    ['Yesterday', isoDay(1), isoDay(1)],
     ['Last 7 Days', isoDay(6), isoDay()],
     ['Last 30 Days', isoDay(29), isoDay()],
     ['This Month', `${isoDay().slice(0, 8)}01`, isoDay()],
