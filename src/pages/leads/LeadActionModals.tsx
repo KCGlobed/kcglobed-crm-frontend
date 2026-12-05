@@ -131,6 +131,10 @@ export function SendMessageModal({ lead, channel, onClose }: { lead: Lead; chann
   const [schedule, setSchedule] = useState(false)
   const [when, setWhen] = useState('')
   const scheduleReady = !schedule || !!when
+  // Opted out of this channel: only a transactional message, sent now, once the sender ticks the confirmation
+  const [sendAnyway, setSendAnyway] = useState(false)
+  const optedOut = !!shown?.optedOut
+  const confirmed = !optedOut || sendAnyway
   const whenText = when ? new Date(when).toLocaleString() : ''
   const label = channel === 'sms' ? 'SMS' : channel === 'whatsapp' ? 'WhatsApp' : 'Email'
   const templated = channel !== 'email' // SMS and WhatsApp: the approved text is fixed, values fill its markers
@@ -142,6 +146,7 @@ export function SendMessageModal({ lead, channel, onClose }: { lead: Lead; chann
     setVariables([])
     setErrors({})
     setReviewing(false)
+    setSendAnyway(false)
     if (!id) return
     try {
       const res = await preview({ id: lead._id, template: id }).unwrap()
@@ -150,6 +155,7 @@ export function SendMessageModal({ lead, channel, onClose }: { lead: Lead; chann
       setBody(res.data.body)
       setAttachments(res.data.template.attachments ?? [])
       setVariables(Array.from({ length: res.data.variableCount ?? 0 }, () => ''))
+      if (res.data.optedOut) setSchedule(false)
     } catch (err) {
       toast.error(parseApiError(err).message)
     }
@@ -184,6 +190,7 @@ export function SendMessageModal({ lead, channel, onClose }: { lead: Lead; chann
           channel,
           ...(channel === 'email' ? { subject, body, attachments: attachments.map((a) => a._id) } : { variables: variables.map((v) => v.trim()) }),
           ...(schedule && when ? { scheduledAt: new Date(when).toISOString() } : {}),
+          ...(optedOut ? { sendAnyway } : {}),
         },
       }).unwrap()
       if (res.data.status === 'failed') {
@@ -212,7 +219,7 @@ export function SendMessageModal({ lead, channel, onClose }: { lead: Lead; chann
             <Button variant="outline" onClick={() => setReviewing(false)} disabled={sending}>
               Back
             </Button>
-            <Button onClick={onSend} loading={sending} disabled={!shown || !shown.to || !scheduleReady}>
+            <Button onClick={onSend} loading={sending} disabled={!shown || !shown.to || !scheduleReady || !confirmed}>
               {schedule ? 'Confirm & Schedule' : `Confirm & Send ${label}`}
             </Button>
           </>
@@ -221,7 +228,7 @@ export function SendMessageModal({ lead, channel, onClose }: { lead: Lead; chann
             <Button variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button onClick={review} disabled={!shown || !shown.to || previewing || !scheduleReady}>
+            <Button onClick={review} disabled={!shown || !shown.to || previewing || !scheduleReady || !confirmed}>
               Review
             </Button>
           </>
@@ -230,7 +237,7 @@ export function SendMessageModal({ lead, channel, onClose }: { lead: Lead; chann
             <Button variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button onClick={onSend} loading={sending} disabled={!shown || !shown.to || !scheduleReady}>
+            <Button onClick={onSend} loading={sending} disabled={!shown || !shown.to || !scheduleReady || !confirmed}>
               {schedule ? `Schedule ${label}` : `Send ${label}`}
             </Button>
           </>
@@ -263,6 +270,21 @@ export function SendMessageModal({ lead, channel, onClose }: { lead: Lead; chann
           <p className="flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
             <AlertTriangle className="h-3.5 w-3.5" /> {shown.warning}
           </p>
+        )}
+        {optedOut && shown?.to && (
+          <label className="flex items-start gap-2 rounded-lg border border-amber-200 px-3 py-2 text-xs text-slate-700">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={sendAnyway}
+              disabled={reviewing}
+              onChange={(e) => setSendAnyway(e.target.checked)}
+            />
+            <span>
+              This is a transactional message (fees, documents, an answer to their question), not marketing. Send it anyway.
+              It goes out now; a lead who opted out cannot be scheduled.
+            </span>
+          </label>
         )}
         {shown && templated && !reviewing && (
           <DltVariableFields variables={variables} errors={errors} onChange={setVariable} customText={channel !== 'sms'} />
@@ -329,7 +351,7 @@ export function SendMessageModal({ lead, channel, onClose }: { lead: Lead; chann
             </div>
           </div>
         )}
-        {shown && !(templated && reviewing) && (
+        {shown && !optedOut && !(templated && reviewing) && (
           <>
             <div className="flex gap-4 text-sm">
               <label className="flex items-center gap-1.5">

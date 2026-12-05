@@ -29,6 +29,7 @@ export function NoActivityFilter({ value, onChange, className }: NoActivityFilte
   // "no work in the last N days" = Last Activity before the first of those N days
   const presets = [
     ['Today', isoDay(0)],
+    ['Yesterday', isoDay(1)],
     ['Last 3 Days', isoDay(2)],
     ['Last 7 Days', isoDay(6)],
     ['Last 15 Days', isoDay(14)],
