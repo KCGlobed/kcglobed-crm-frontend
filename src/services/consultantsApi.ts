@@ -5,7 +5,8 @@ import type {
 } from '../types/models'
 import type {
   CpDocument, CpDocuments, CpDuplicateCheck, CpFieldChange, CpActivity, CpFollowUp, CpFollowUpSummary, CpFollowUpView,
-  CpImportResult, CpLeadDetail, CpLead, CpLeadListParams, CpLogBody, CpMeta, CpNote, CpSettings, CpSource, CpStage,
+  CpImportResult, CpLeadDetail, CpLead, CpLeadListParams, CpLogBody, CpMessage, CpMessageOptions, CpMessagePreview,
+  CpSendMessageBody, CpMeta, CpNote, CpSettings, CpSource, CpStage,
   CpStageCounts, CpStageList, CpStageLogEntry, CpTarget, CpTargetBody, CpTargetListParams, CpTargetOptions,
 } from '../types/consultants'
 
@@ -102,6 +103,23 @@ export const consultantsApi = api.injectEndpoints({
     cpAddNote: build.mutation<ApiResponse<CpNote>, { id: string; body: string }>({
       query: ({ id, body }) => ({ url: `${BASE}/leads/${id}/notes`, method: 'POST', body: { body } }),
       invalidatesTags: (_r, error, { id }) => (error ? [] : [{ type: 'CpNotes', id }, { type: 'CpTimeline', id }]),
+    }),
+    /** Channel Partners › Communication: the lead's messages, what Send message offers, the preview and the send. */
+    cpMessages: build.query<ApiResponse<CpMessage[]>, string>({
+      query: (id) => `${BASE}/leads/${id}/messages`,
+      providesTags: (_r, _e, id) => [{ type: 'CpMessages', id }],
+    }),
+    cpMessageOptions: build.query<ApiResponse<CpMessageOptions>, string>({
+      query: (id) => `${BASE}/leads/${id}/messages/options`,
+      providesTags: (_r, _e, id) => [{ type: 'CpDocuments', id }],
+    }),
+    cpPreviewMessage: build.mutation<ApiResponse<CpMessagePreview>, { id: string; template: string; variables?: string[] }>({
+      query: ({ id, ...body }) => ({ url: `${BASE}/leads/${id}/messages/preview`, method: 'POST', body }),
+    }),
+    cpSendMessage: build.mutation<ApiResponse<CpMessage>, { id: string; body: CpSendMessageBody }>({
+      query: ({ id, body }) => ({ url: `${BASE}/leads/${id}/messages`, method: 'POST', body }),
+      invalidatesTags: (_r, error, { id }) =>
+        error ? [] : [{ type: 'CpMessages', id }, { type: 'CpTimeline', id }, { type: 'CpLead', id }],
     }),
     cpDocuments: build.query<ApiResponse<CpDocuments>, string>({
       query: (id) => `${BASE}/leads/${id}/documents`,
@@ -265,6 +283,10 @@ export const {
   useCpHistoryQuery,
   useCpNotesQuery,
   useCpAddNoteMutation,
+  useCpMessagesQuery,
+  useCpMessageOptionsQuery,
+  useCpPreviewMessageMutation,
+  useCpSendMessageMutation,
   useCpDocumentsQuery,
   useCpUploadDocumentMutation,
   useCpDeleteDocumentMutation,

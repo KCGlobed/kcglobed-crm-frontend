@@ -15,11 +15,14 @@ import {
   Loader2,
   Lock,
   Mail,
+  MessageCircle,
   MessageSquare,
+  MessageSquareText,
   Milestone,
   Pencil,
   Phone,
   PhoneCall,
+  Send,
   Sparkles,
   Trash2,
   TriangleAlert,
@@ -38,6 +41,7 @@ import {
   useCpHistoryQuery,
   useCpLeadFollowUpsQuery,
   useCpLeadQuery,
+  useCpMessagesQuery,
   useCpMetaQuery,
   useCpNotesQuery,
   useCpTimelineQuery,
@@ -46,7 +50,7 @@ import {
 } from '../../services/consultantsApi'
 import { useCurrentUser } from '../../app/hooks'
 import { can } from '../../constants/permissions'
-import { Badge } from '../../components/ui/Badge'
+import { Badge, StatusBadge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { FormField, Input, Select, Textarea } from '../../components/ui/fields'
@@ -58,6 +62,7 @@ import type { CpDocument, CpFollowUp, CpLeadDetail, CpMeta } from '../../types/c
 import { CpStageBadge } from './CpStageBadge'
 import { CP_LEADS_PATH, isoToLocalInput, localInputToIso } from './cpShared'
 import CpLogDrawer from './CpLogDrawer'
+import { CpSendMessageModal, type CpChannel } from './CpSendMessageModal'
 import CpLeadFormDrawer from './CpLeadFormDrawer'
 import CpAssignModal from './CpAssignModal'
 
@@ -225,6 +230,7 @@ const TYPE_ICONS: Record<string, { icon: typeof Sparkles; className: string }> =
   document: { icon: FileText, className: 'bg-teal-50 text-teal-600' },
   assignment: { icon: UserPlus, className: 'bg-brand-50 text-brand-600' },
   follow_up: { icon: CalendarClock, className: 'bg-orange-50 text-orange-600' },
+  communication: { icon: Send, className: 'bg-indigo-50 text-indigo-600' },
   edit: { icon: FilePen, className: 'bg-slate-100 text-slate-500' },
   system: { icon: Sparkles, className: 'bg-slate-100 text-slate-500' },
 }
@@ -844,6 +850,54 @@ function DocumentsTab({ leadId, canEdit }: { leadId: string; canEdit: boolean })
   )
 }
 
+// ---------------------------------------------------------------- Communication
+
+const CHANNEL_ICONS = { sms: MessageSquareText, email: Mail, whatsapp: MessageCircle } as const
+const CHANNEL_NAMES = { sms: 'SMS', email: 'Email', whatsapp: 'WhatsApp' } as const
+
+/** Every SMS / email / WhatsApp sent to this consultant from its page, newest first, with where it stands now. */
+function CommunicationTab({ leadId }: { leadId: string }) {
+  const { data, isLoading, isError, error, refetch } = useCpMessagesQuery(leadId, { pollingInterval: 30_000 })
+  if (isLoading) return <ListSkeleton />
+  if (isError) return <ErrorState message={parseApiError(error).message} onRetry={refetch} error={error} />
+  if (!data?.data.length) return <EmptyState title="No Messages Yet" />
+  return (
+    <ul className="space-y-2" data-testid="cp-messages">
+      {data.data.map((m) => {
+        const Icon = CHANNEL_ICONS[m.channel] ?? Mail
+        const failed = ['failed', 'undelivered', 'bounced'].includes(m.status)
+        return (
+          <li key={m._id} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm" data-channel={m.channel}>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+                <Icon className="h-3.5 w-3.5" />
+              </span>
+              <span className="font-medium text-slate-800">{CHANNEL_NAMES[m.channel]}</span>
+              <span className="text-slate-500">· {m.template ?? 'custom message'}</span>
+              <StatusBadge status={m.readAt ? 'read' : m.status} />
+              <span className="ml-auto text-xs text-slate-500">
+                {m.sentBy ?? 'System'} · {formatDateTime(m.sentAt ?? m.createdAt)}
+              </span>
+            </div>
+            <p className="mt-1.5 text-xs text-slate-500">To {m.to}</p>
+            {m.channel === 'email' ? (
+              <p className="mt-1 text-sm font-medium text-slate-700">{m.subject}</p>
+            ) : (
+              <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{m.body}</p>
+            )}
+            {!!m.attachments?.length && <p className="mt-1 text-xs text-slate-500">Attached: {m.attachments.join(', ')}</p>}
+            {failed && (m.reason || m.error) && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-red-600">
+                <TriangleAlert className="h-3 w-3" /> {m.reason ?? m.error}
+              </p>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 // ---------------------------------------------------------------- History
 
 function HistoryTab({ leadId }: { leadId: string }) {
@@ -883,7 +937,7 @@ function HistoryTab({ leadId }: { leadId: string }) {
 
 // ---------------------------------------------------------------- page
 
-type ModalKind = 'call' | 'update' | 'edit' | 'assign' | 'delete'
+type ModalKind = 'call' | 'update' | 'edit' | 'assign' | 'delete' | CpChannel
 
 /** A Channel Partners lead: header with the stage and actions, then Overview / Timeline / Follow-ups / Notes / Documents / History. */
 export default function CpLeadDetailPage() {
@@ -903,6 +957,8 @@ export default function CpLeadDetailPage() {
   const canEdit = can(user, 'consultants.leads', 'edit')
   const canDelete = can(user, 'consultants.leads', 'delete')
   const canReassign = can(user, 'consultants.leads', 'reassign')
+  const canViewMessages = can(user, 'consultants.communication', 'view')
+  const canSend = can(user, 'consultants.communication', 'create')
   const openFollowUps = followUpsRes?.data.filter((f) => f.status === 'open').length
 
   const tabs = [
@@ -911,6 +967,7 @@ export default function CpLeadDetailPage() {
     ...(canViewFollowUps ? [{ key: 'followups', label: 'Follow-ups', count: openFollowUps }] : []),
     { key: 'notes', label: 'Notes' },
     { key: 'documents', label: 'Documents' },
+    ...(canViewMessages ? [{ key: 'communication', label: 'Communication' }] : []),
     { key: 'history', label: 'History' },
   ]
   const requested = searchParams.get('tab') ?? 'overview'
@@ -1014,6 +1071,15 @@ export default function CpLeadDetailPage() {
                     <Pencil className="h-3.5 w-3.5" /> Edit details
                   </Button>
                 )}
+                {canSend &&
+                  (['sms', 'email', 'whatsapp'] as const).map((c) => {
+                    const Icon = CHANNEL_ICONS[c]
+                    return (
+                      <Button key={c} variant="outline" size="sm" onClick={() => setModal(c)} data-testid={`cp-send-${c}`}>
+                        <Icon className="h-3.5 w-3.5" /> {CHANNEL_NAMES[c]}
+                      </Button>
+                    )
+                  })}
                 {canReassign && (
                   <Button variant="outline" size="sm" onClick={() => setModal('assign')} data-testid="cp-assign-lead">
                     <UserPlus className="h-3.5 w-3.5" /> {lead.owner ? 'Reassign' : 'Assign'}
@@ -1105,6 +1171,8 @@ export default function CpLeadDetailPage() {
           <NotesTab leadId={lead._id} canEdit={canEdit} />
         ) : tab === 'documents' ? (
           <DocumentsTab leadId={lead._id} canEdit={canEdit} />
+        ) : tab === 'communication' ? (
+          <CommunicationTab leadId={lead._id} />
         ) : tab === 'history' ? (
           <HistoryTab leadId={lead._id} />
         ) : (
@@ -1115,6 +1183,9 @@ export default function CpLeadDetailPage() {
       {lead && (modal === 'call' || modal === 'update') && <CpLogDrawer open onClose={close} lead={lead} withCall={modal === 'call'} />}
       {lead && modal === 'edit' && <CpLeadFormDrawer open onClose={close} lead={lead} />}
       {lead && modal === 'assign' && <CpAssignModal lead={lead} onClose={close} />}
+      {lead && (modal === 'sms' || modal === 'email' || modal === 'whatsapp') && (
+        <CpSendMessageModal lead={lead} channel={modal} onClose={close} />
+      )}
 
       <ConfirmDialog
         open={modal === 'delete'}

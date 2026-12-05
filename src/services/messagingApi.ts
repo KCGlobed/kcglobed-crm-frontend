@@ -103,10 +103,11 @@ export const messagingApi = api.injectEndpoints({
     messagingCredits: build.query<ApiResponse<CreditsOverview>, { refresh?: boolean } | void>({
       query: (args) => ({ url: '/messaging/credits', params: args?.refresh ? { refresh: 1 } : undefined }),
     }),
-    listMessageTemplates: build.query<ApiResponse<MessageTemplate[]>, { channel?: string; active?: boolean }>({
-      query: ({ channel, active }) => ({
+    // useFor 'leads': what the student screens may send (Student leads + Both); left out = every template
+    listMessageTemplates: build.query<ApiResponse<MessageTemplate[]>, { channel?: string; active?: boolean; useFor?: 'leads' | 'partners' }>({
+      query: ({ channel, active, useFor }) => ({
         url: '/messaging/templates',
-        params: { ...(channel ? { channel } : {}), ...(active ? { active: 'true' } : {}) },
+        params: { ...(channel ? { channel } : {}), ...(active ? { active: 'true' } : {}), ...(useFor ? { useFor } : {}) },
       }),
       providesTags: ['MessageTemplates'],
     }),

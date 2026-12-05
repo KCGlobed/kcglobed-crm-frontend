@@ -30,7 +30,8 @@ import { formatDateTime, parseApiError } from '../../../lib/utils'
 import { authorizedDownload } from '../../../lib/download'
 import { searchRank } from '../../../lib/search'
 import { Highlight } from '../../../components/ui/Highlight'
-import type { CampaignRow, MessageTemplate } from '../../../types/models'
+import type { CampaignRow, MessageTemplate, TemplateUse } from '../../../types/models'
+import { TEMPLATE_USES, placeholdersFor, templateUseLabel } from '../../../lib/templateUse'
 import { AutomationsTab } from './AutomationsTab'
 import { MetricCell, ReasonBreakdown } from './deliveryMetrics'
 import { REASON_STATUS_LABELS, STATUS_COLUMNS, metricsOf } from './deliveryStatus'
@@ -51,6 +52,7 @@ function TemplateDrawer({ template, onClose }: { template?: MessageTemplate; onC
   const [sender, setSender] = useState(template?.senderId ?? '')
   const [dltType, setDltType] = useState<'implicit' | 'explicit' | 'promo'>(template?.dltType ?? 'implicit')
   const [active, setActive] = useState(template?.isActive ?? true)
+  const [useFor, setUseFor] = useState<TemplateUse>(template?.useFor ?? 'leads')
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   const onSave = async () => {
@@ -62,6 +64,7 @@ function TemplateDrawer({ template, onClose }: { template?: MessageTemplate; onC
           channel,
           body,
           isActive: active,
+          useFor,
           ...(channel === 'sms' ? { dltTemplateId: dlt, senderId: sender, dltType } : { subject }),
         },
       }).unwrap()
@@ -94,7 +97,7 @@ function TemplateDrawer({ template, onClose }: { template?: MessageTemplate; onC
       }
     >
       <div className="space-y-3">
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <FormField label="Name" required error={errors.name}>
             <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
           </FormField>
@@ -102,6 +105,15 @@ function TemplateDrawer({ template, onClose }: { template?: MessageTemplate; onC
             <Select value={channel} disabled={!!template} onChange={(e) => setChannel(e.target.value as 'sms' | 'email')}>
               <option value="sms">SMS</option>
               <option value="email">Email</option>
+            </Select>
+          </FormField>
+          <FormField label="Use for" required error={errors.useFor}>
+            <Select value={useFor} aria-label="Use for" onChange={(e) => setUseFor(e.target.value as TemplateUse)}>
+              {TEMPLATE_USES.map((u) => (
+                <option key={u.value} value={u.value}>
+                  {u.label}
+                </option>
+              ))}
             </Select>
           </FormField>
         </div>
@@ -133,7 +145,7 @@ function TemplateDrawer({ template, onClose }: { template?: MessageTemplate; onC
         )}
         <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
           Placeholders:
-          {options?.data.placeholders.map((p) => (
+          {placeholdersFor(useFor, options?.data.placeholders ?? []).map((p) => (
             <button key={p} type="button" onClick={() => insert(p)} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-700 hover:bg-brand-50">
               {`{${p}}`}
             </button>
@@ -304,6 +316,7 @@ function TemplatesTab() {
               <tr>
                 <th className="px-4 py-2">Name</th>
                 <th className="px-4 py-2">Channel</th>
+                <th className="px-4 py-2">Use for</th>
                 <th className="px-4 py-2">DLT / WhatsApp / Subject</th>
                 <th className="px-4 py-2">Status</th>
                 <th className="px-4 py-2">Updated</th>
@@ -318,6 +331,9 @@ function TemplatesTab() {
                   </td>
                   <td className="px-4 py-2">
                     <Badge tone={t.channel === 'sms' ? 'blue' : t.channel === 'whatsapp' ? 'green' : 'violet'}>{t.channel.toUpperCase()}</Badge>
+                  </td>
+                  <td className="px-4 py-2">
+                    <Badge tone={t.useFor === 'partners' ? 'amber' : t.useFor === 'both' ? 'violet' : 'slate'}>{templateUseLabel(t.useFor)}</Badge>
                   </td>
                   <td className="px-4 py-2 text-xs text-slate-600">
                     <Highlight

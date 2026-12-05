@@ -12,7 +12,8 @@ import { EmailPreview } from '../../../components/email/EmailPreview'
 import { AttachmentList } from '../../../components/email/AttachmentList'
 import { fillSamplePlaceholders } from '../../../lib/emailPreview'
 import { cn, parseApiError } from '../../../lib/utils'
-import type { MessageAsset, MessageTemplate } from '../../../types/models'
+import type { MessageAsset, MessageTemplate, TemplateUse } from '../../../types/models'
+import { TEMPLATE_USES, placeholdersFor } from '../../../lib/templateUse'
 
 /**
  * Communication → email designer (GL-21), laid out like a mail client's compose window: Save / Send test
@@ -50,6 +51,7 @@ function Composer({ template }: { template?: MessageTemplate }) {
   const [subject, setSubject] = useState(template?.subject ?? '')
   const [body, setBody] = useState(template?.body ?? '')
   const [active, setActive] = useState(template?.isActive ?? true)
+  const [useFor, setUseFor] = useState<TemplateUse>(template?.useFor ?? 'leads')
   const [attachments, setAttachments] = useState<MessageAsset[]>(template?.attachments ?? [])
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop')
@@ -65,7 +67,7 @@ function Composer({ template }: { template?: MessageTemplate }) {
     try {
       const res = await save({
         id: template?._id,
-        body: { name, channel: 'email', subject, body, isActive: active, attachments: attachments.map((a) => a._id) },
+        body: { name, channel: 'email', subject, body, isActive: active, useFor, attachments: attachments.map((a) => a._id) },
       }).unwrap()
       setErrors({})
       setDirty(false)
@@ -86,7 +88,7 @@ function Composer({ template }: { template?: MessageTemplate }) {
     }
   }
 
-  const problems = [errors.name, errors.subject, errors.body].filter(Boolean)
+  const problems = [errors.name, errors.subject, errors.useFor, errors.body].filter(Boolean)
 
   return (
     <div className="flex flex-col gap-3">
@@ -120,10 +122,20 @@ function Composer({ template }: { template?: MessageTemplate }) {
             <span className={lineLabel}>Subject</span>
             <input className={lineInput} value={subject} onChange={(e) => change(setSubject)(e.target.value)} maxLength={200} placeholder="Add a subject — placeholders like {first_name} work here" aria-label="Subject" />
           </div>
+          <div className={line}>
+            <span className={lineLabel}>Use for</span>
+            <select className={lineInput} value={useFor} onChange={(e) => change(setUseFor)(e.target.value as TemplateUse)} aria-label="Use for">
+              {TEMPLATE_USES.map((u) => (
+                <option key={u.value} value={u.value}>
+                  {u.label}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="border-b border-slate-200 px-3 py-1">
             <AttachmentList attachments={attachments} onChange={change(setAttachments)} />
           </div>
-          <EmailEditor frameless value={body} onChange={change(setBody)} placeholders={options?.data.placeholders ?? []} height="calc(100vh - 17rem)" />
+          <EmailEditor frameless value={body} onChange={change(setBody)} placeholders={placeholdersFor(useFor, options?.data.placeholders ?? [])} height="calc(100vh - 17rem)" />
           <div className="flex items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-1.5 text-[11px] text-slate-500">
             <span>{problems.length ? <span className="text-red-600">{problems.join(' · ')}</span> : 'Placeholders are filled from the lead when the email is sent; the unsubscribe line is added automatically.'}</span>
             <button type="button" className="inline-flex shrink-0 items-center gap-1 font-medium text-brand-600 hover:underline" onClick={() => setShowPreview((v) => !v)}>

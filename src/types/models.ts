@@ -28,6 +28,7 @@ export type ModuleKey =
   | 'consultants.stages'
   | 'consultants.targets'
   | 'consultants.reports'
+  | 'consultants.communication'
 
 export type ActionKey =
   | 'view'
@@ -525,7 +526,8 @@ export type AuditLive =
       error?: string
       source: MessageSource
       template?: string
-      lead?: { _id: string; leadNo: string; name: string }
+      /** section 'consultants': a Channel Partners lead (/app/consultants/leads/:id) */
+      lead?: { _id: string; leadNo: string; name: string; section?: 'consultants' }
       to?: string
       sentAt?: string
       deliveredAt?: string
@@ -557,6 +559,8 @@ export interface AuditLeadRef {
   email?: string
   /** the lead's counsellor at the time */
   owner?: string
+  /** 'consultants': a Channel Partners lead, opened under /app/consultants/leads/:id */
+  section?: 'consultants'
 }
 
 export interface AuditTemplateRef {
@@ -1435,6 +1439,8 @@ export interface MyDay {
   links: Record<string, Record<string, unknown>>
 }
 
+export type TemplateUse = 'leads' | 'partners' | 'both'
+
 export interface MessageTemplate {
   _id: string
   name: string
@@ -1465,6 +1471,8 @@ export interface MessageTemplate {
   /** the answer to a save: the changes went to Meta for review again */
   resubmitted?: boolean
   isActive: boolean
+  /** Use for: the student leads (every older template), Channel Partners consultant leads, or both */
+  useFor?: TemplateUse
   placeholders: string[]
   /** SMS / WhatsApp: how many values are typed or picked when sending ({#var#} markers or {{n}} parameters) */
   variableCount?: number

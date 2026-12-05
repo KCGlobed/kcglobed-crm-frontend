@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useListSavedTextsQuery, useMessagingOptionsQuery } from '../../services/messagingApi'
 import { FormField, Input, Select } from '../../components/ui/fields'
 import { DLT_VAR_MAX, LEAD_FIELD_LABELS, leadFieldOf, leadFieldToken } from '../../lib/smsTemplate'
+import type { SavedText } from '../../types/models'
 
 /** Source dropdown value for "a saved text" (never stored: the chosen entry's text is the variable's value). */
 const TEXT_SOURCE = '__text__'
@@ -18,6 +19,8 @@ export function DltVariableFields({
   onChange,
   perRecipient,
   customText = true,
+  leadFields,
+  savedTexts,
 }: {
   variables: string[]
   errors: Record<string, string>
@@ -26,11 +29,15 @@ export function DltVariableFields({
   perRecipient?: boolean
   /** false = every variable must be a lead field or a saved text (SMS single send): the typed-text option is hidden, not removed */
   customText?: boolean
+  /** another kind of lead (Channel Partners): its own fields, instead of the student lead fields from /messaging/options */
+  leadFields?: { value: string; label: string }[]
+  /** the saved texts, when the caller already has them (Channel Partners users may not open Communication) */
+  savedTexts?: SavedText[]
 }) {
-  const { data: options } = useMessagingOptionsQuery()
-  const { data: savedData } = useListSavedTextsQuery({ active: true })
-  const fields = options?.data.leadFields ?? Object.entries(LEAD_FIELD_LABELS).map(([value, label]) => ({ value, label }))
-  const saved = savedData?.data ?? []
+  const { data: options } = useMessagingOptionsQuery(undefined, { skip: !!leadFields })
+  const { data: savedData } = useListSavedTextsQuery({ active: true }, { skip: !!savedTexts })
+  const fields = leadFields ?? options?.data.leadFields ?? Object.entries(LEAD_FIELD_LABELS).map(([value, label]) => ({ value, label }))
+  const saved = savedTexts ?? savedData?.data ?? []
   // "Saved text" picked but no entry chosen yet: the (blank) value cannot tell, so it is remembered per variable
   const [textMode, setTextMode] = useState<Record<number, boolean>>({})
   if (!variables.length) return null

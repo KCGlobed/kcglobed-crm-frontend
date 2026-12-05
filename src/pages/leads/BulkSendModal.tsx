@@ -28,7 +28,7 @@ export function BulkSendModal({
   selection: LeadSelection
   onClose: () => void
 }) {
-  const { data: templates } = useListMessageTemplatesQuery({ channel, active: true })
+  const { data: templates } = useListMessageTemplatesQuery({ channel, active: true, useFor: 'leads' })
   const [template, setTemplate] = useState('')
   const [variables, setVariables] = useState<string[]>([])
   const [errors, setErrors] = useState<Record<string, string>>({})

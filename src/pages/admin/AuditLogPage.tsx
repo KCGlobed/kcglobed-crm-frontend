@@ -68,7 +68,7 @@ const LOG_TABS: Tab[] = ['all', 'activity', 'communications']  // the audit-entr
 /** Which entries open the SMS / email / WhatsApp drill-down instead of the raw before / after view. */
 function communicationKind(entry: AuditLogEntry): 'message' | 'campaign' | null {
   if (entry.module !== 'communications') return null
-  if (entry.entityType === 'Message') return 'message'
+  if (entry.entityType === 'Message' || entry.entityType === 'ConsultantMessage') return 'message'  // a Channel Partners lead's too
   if (entry.entityType === 'Campaign') return 'campaign'
   return null
 }

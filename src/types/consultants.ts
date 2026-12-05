@@ -1,5 +1,7 @@
 /** Channel Partners (backend apps.consultants, /api/v1/consultants): consultant leads, apart from the student leads. */
 
+import type { MessageTemplate, SavedText } from './models'
+
 export type CpStageType = 'open' | 'won' | 'closed'
 export type CpFollowUpView = 'today' | 'overdue' | 'upcoming' | 'completed'
 
@@ -318,4 +320,63 @@ export interface CpTargetListParams {
   assignee?: string
   measure?: CpTargetMeasure
   search?: string
+}
+
+/** Channel Partners › Communication: an SMS / email / WhatsApp sent to a consultant lead from its page. */
+export interface CpMessage {
+  _id: string
+  lead: string
+  channel: 'sms' | 'email' | 'whatsapp'
+  template?: string
+  to: string
+  subject?: string
+  body: string
+  /** sent | delivered | undelivered | failed | bounced */
+  status: string
+  error?: string
+  /** the failure in plain words (DND, wrong number …) */
+  reason?: string
+  /** email: the files that went with it */
+  attachments?: string[]
+  sentBy?: string
+  sentAt?: string
+  deliveredAt?: string
+  /** WhatsApp: the consultant opened it */
+  readAt?: string
+  createdAt: string
+}
+
+/** What the Send message window offers for one lead. */
+export interface CpMessageOptions {
+  /** Channel Partners and Both templates that can go out now, every channel */
+  templates: MessageTemplate[]
+  /** what a variable's "lead field" can be on a consultant lead */
+  fields: { key: string; label: string }[]
+  leadValues: Record<string, string | null>
+  savedTexts: SavedText[]
+  /** the lead's documents an email can carry */
+  documents: { _id: string; name: string; type: string; typeLabel: string; size: number }[]
+  /** where each channel would go; null = no valid mobile / email */
+  to: Record<'sms' | 'email' | 'whatsapp', string | null>
+  maxAttachmentMb: number
+}
+
+export interface CpMessagePreview {
+  channel: 'sms' | 'email' | 'whatsapp'
+  template: MessageTemplate
+  to: string | null
+  subject?: string | null
+  body: string
+  variableCount: number
+  warning?: string
+}
+
+export interface CpSendMessageBody {
+  template: string
+  channel: 'sms' | 'email' | 'whatsapp'
+  variables?: string[]
+  subject?: string
+  body?: string
+  /** email: ids of the lead's documents to attach */
+  documents?: string[]
 }

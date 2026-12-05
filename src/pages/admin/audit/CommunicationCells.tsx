@@ -5,6 +5,7 @@ import { formatDateTime } from '../../../lib/utils'
 import type { AuditLogEntry, MessageSource } from '../../../types/models'
 import { STATUS_COLUMNS } from '../messaging/deliveryStatus'
 import { ChannelBadge } from './CommunicationDetails'
+import { leadPath } from './leadPath'
 
 /**
  * The Activity Log → Communications list cells: for each SMS / email / WhatsApp entry, how its message (or bulk
@@ -33,7 +34,7 @@ export function LeadCell({ entry }: { entry: AuditLogEntry }) {
   if (live?.kind !== 'message' || !live.lead) return <span className="text-xs text-slate-400">—</span>
   return (
     <div className="text-xs">
-      <Link to={`/app/leads/${live.lead._id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-brand-700 hover:underline">
+      <Link to={leadPath(live.lead)} onClick={(e) => e.stopPropagation()} className="font-medium text-brand-700 hover:underline">
         {live.lead.name}
       </Link>
       <span className="block text-slate-400">

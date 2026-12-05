@@ -15,6 +15,7 @@ import { useFilterFieldsQuery } from '../../../services/leadsApi'
 import { describeCondition } from '../messaging/automationText'
 import { MetricCell, ReasonBreakdown } from '../messaging/deliveryMetrics'
 import { STATUS_COLUMNS, metricsOf, naReason } from '../messaging/deliveryStatus'
+import { leadPath } from './leadPath'
 import type {
   AuditLeadRef,
   AuditLogEntry,
@@ -75,13 +76,13 @@ function LeadLine({ lead }: { lead?: AuditLeadRef }) {
   const contact = [lead.mobile, lead.email].filter(Boolean).join(' · ')
   return (
     <div>
-      <Link to={`/app/leads/${lead._id}`} className="font-medium text-brand-700 hover:underline">
+      <Link to={leadPath(lead)} className="font-medium text-brand-700 hover:underline">
         {lead.name}
       </Link>
       <span className="text-slate-400"> · {lead.leadNo}</span>
       <p className="text-slate-500">
         {contact || '—'}
-        {lead.owner ? ` · Counsellor: ${lead.owner}` : ''}
+        {lead.owner ? ` · ${lead.section === 'consultants' ? 'Owner' : 'Counsellor'}: ${lead.owner}` : ''}
       </p>
     </div>
   )

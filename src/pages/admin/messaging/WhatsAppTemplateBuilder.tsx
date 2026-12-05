@@ -17,7 +17,8 @@ import { WhatsAppTemplatePreview } from '../../../components/whatsapp/TemplatePr
 import { WhatsAppStatusBadge } from '../../../components/whatsapp/TemplateStatusBadge'
 import { fillWaVariables, insertNextVariable, toWaTemplateName, waBodyProblem, waVariableCount, wrapSelection } from '../../../lib/whatsappFormat'
 import { cn, formatDateTime, parseApiError } from '../../../lib/utils'
-import type { MessageAsset, MessageTemplate, WhatsAppButtonType, WhatsAppHeaderFormat, WhatsAppTemplateButton, WhatsAppTemplateSpec } from '../../../types/models'
+import { TEMPLATE_USES } from '../../../lib/templateUse'
+import type { MessageAsset, MessageTemplate, TemplateUse, WhatsAppButtonType, WhatsAppHeaderFormat, WhatsAppTemplateButton, WhatsAppTemplateSpec } from '../../../types/models'
 
 type Category = 'MARKETING' | 'UTILITY' | 'AUTHENTICATION'
 
@@ -142,6 +143,7 @@ function Builder({
   const [category, setCategory] = useState<Category>(startCategory)
   const [name, setName] = useState(template?.waTemplateName ?? '')
   const [language, setLanguage] = useState(template?.waLanguage ?? 'en')
+  const [useFor, setUseFor] = useState<TemplateUse>(template?.useFor ?? 'leads')
   const [headerFormat, setHeaderFormat] = useState<WhatsAppHeaderFormat>(spec?.header.format ?? 'NONE')
   const [headerText, setHeaderText] = useState(spec?.header.text ?? '')
   const [headerAsset, setHeaderAsset] = useState<MessageAsset | null>(template?.waHeaderAsset ?? null)
@@ -204,7 +206,7 @@ function Builder({
     try {
       const res = await save({
         id: template?._id,
-        body: { channel: 'whatsapp', waTemplateName: name, waLanguage: language, waCategory: category, waSpec: buildSpec() },
+        body: { channel: 'whatsapp', waTemplateName: name, waLanguage: language, waCategory: category, useFor, waSpec: buildSpec() },
       }).unwrap()
       setErrors({})
       setDirty(false)
@@ -251,6 +253,19 @@ function Builder({
     if (!template) navigate(`/app/admin/messaging/whatsapp/${saved._id}`, { replace: true }) // the draft is saved either way
   }
   const cancel = () => (dirty ? setDiscarding(true) : onView())
+  /** Use for is the CRM's own (Meta never sees it): a saved template changes at once, a new one with its first save. */
+  const changeUse = async (value: TemplateUse) => {
+    const before = useFor
+    setUseFor(value)
+    if (!template) return
+    try {
+      await save({ id: template._id, body: { useFor: value } }).unwrap()
+      toast.success('Use for saved')
+    } catch (err) {
+      setUseFor(before)
+      toast.error(parseApiError(err).message)
+    }
+  }
   const toggleActive = async (value: boolean) => {
     if (!template) return
     try {
@@ -346,6 +361,16 @@ function Builder({
         {template && <WhatsAppStatusBadge status={template.waStatus} reason={template.waRejectedReason} />}
         {dirty && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-700">Unsaved changes</span>}
         <div className="ml-auto flex items-center gap-2">
+          <label className="mr-2 flex items-center gap-1.5 text-xs text-slate-600">
+            Use for
+            <Select value={useFor} disabled={busy} aria-label="Use for" className="h-8 py-0 text-xs" onChange={(e) => changeUse(e.target.value as TemplateUse)}>
+              {TEMPLATE_USES.map((u) => (
+                <option key={u.value} value={u.value}>
+                  {u.label}
+                </option>
+              ))}
+            </Select>
+          </label>
           {template && ['APPROVED', 'FLAGGED'].includes(template.waStatus ?? '') && (
             <label className="mr-2 flex items-center gap-1.5 text-xs text-slate-600" title="Switched off, it is not offered when sending">
               <Checkbox checked={template.isActive} disabled={busy} onChange={(e) => toggleActive(e.target.checked)} /> Active

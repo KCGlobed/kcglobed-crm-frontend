@@ -140,7 +140,7 @@ export function AutomationEditor({ automation, onClose }: { automation?: Automat
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [filterOpen, setFilterOpen] = useState(false)
 
-  const { data: templates } = useListMessageTemplatesQuery({ channel, active: true })
+  const { data: templates } = useListMessageTemplatesQuery({ channel, active: true, useFor: 'leads' })
   const chosen = templates?.data.find((t) => t._id === template)
   const templated = channel !== 'email'
   // one value per {{n}} / {#var#} of the chosen template — an automation saved before its template had a variable

@@ -115,7 +115,7 @@ export function AssignLeadModal({ lead, onClose }: { lead: Lead; onClose: () => 
  * and a review step shows the final text and number before the gateway is called.
  */
 export function SendMessageModal({ lead, channel, onClose }: { lead: Lead; channel: 'sms' | 'email' | 'whatsapp'; onClose: () => void }) {
-  const { data: templates } = useListMessageTemplatesQuery({ channel, active: true })
+  const { data: templates } = useListMessageTemplatesQuery({ channel, active: true, useFor: 'leads' })
   const [preview, { isLoading: previewing }] = usePreviewLeadMessageMutation()
   const [send, { isLoading: sending }] = useSendLeadMessageMutation()
   const [template, setTemplate] = useState('')
