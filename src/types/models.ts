@@ -377,6 +377,11 @@ export interface Lead {
   customFieldsCompletion?: number
   /** the 27 Counsellor Discussion fields filled % — only sent by the new backend */
   discussionCompletion?: number
+  /**
+   * The channel partner's latest change to this lead through the Partner Lead API (who, when, which fields) and how
+   * many changes it has made — the lead page only, and only once a partner has changed the lead
+   */
+  partnerUpdate?: { partner: string; at: string; fields?: string | null; count: number }
   /** Lead Score band and its A / B / C / D split — the lead page only (not on list rows) */
   scoreBand?: ScoreBand
   scoreBreakdown?: ScoreBreakdown

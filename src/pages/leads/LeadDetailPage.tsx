@@ -142,12 +142,27 @@ function OverviewTab({
       /> */}
     </Card>
   )
+  // the channel partner's latest change through the Partner Lead API (only once a partner has changed the lead)
+  const partnerUpdate = lead.partnerUpdate
   const additional = (
     <Card title="Additional Lead Information">
       {filled.map(({ def, value }) => (
         <DetailRow key={def.key} label={def.label} value={value} />
       ))}
-      {!filled.length && <p className="text-xs text-slate-400">No Additional Information Yet</p>}
+      {!filled.length && !partnerUpdate && <p className="text-xs text-slate-400">No Additional Information Yet</p>}
+      {partnerUpdate && (
+        <div className={cn(filled.length > 0 && 'mt-1 border-t border-slate-100 pt-1')} data-testid="overview-partner-update">
+          <DetailRow label="Updated by Channel Partner" value={partnerUpdate.partner} />
+          <DetailRow label="Partner Updated On" value={formatDateTime(partnerUpdate.at)} />
+          {partnerUpdate.fields && (
+            <div className="flex justify-between gap-4 py-1.5 text-xs">
+              <span className="shrink-0 text-slate-400">Fields Updated</span>
+              <span className="min-w-0 break-words text-right font-medium text-slate-700">{partnerUpdate.fields}</span>
+            </div>
+          )}
+          {partnerUpdate.count > 1 && <DetailRow label="Total Partner Updates" value={partnerUpdate.count} />}
+        </div>
+      )}
       {onEditCustom && (
         <Button variant="outline" size="sm" className="mt-2" onClick={onEditCustom}>
           <Pencil className="h-3.5 w-3.5" /> Edit additional information
@@ -305,7 +320,7 @@ function OverviewTab({
     <div className="grid gap-4 lg:grid-cols-3">
       <div className="space-y-4">
         {contact}
-        {(filled.length > 0 || !!onEditCustom) && additional}
+        {(filled.length > 0 || !!onEditCustom || !!partnerUpdate) && additional}
         {notesCard}
       </div>
       <div className="space-y-4">
