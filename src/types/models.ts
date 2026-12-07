@@ -511,6 +511,8 @@ export interface Notification {
     consultants?: boolean
     /** Channel Partners: a scheduled report that could not be sent (opens its Send history) */
     cpReportRunId?: string
+    /** a Channel Partners bulk send that finished (Partner Communication) */
+    cpCampaignId?: string
   }
   readAt?: string | null
   createdAt: string

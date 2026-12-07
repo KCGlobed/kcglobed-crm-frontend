@@ -42,6 +42,7 @@ import {
   useCpLeadFollowUpsQuery,
   useCpLeadQuery,
   useCpMessagesQuery,
+  useCpCancelScheduledMutation,
   useCpMetaQuery,
   useCpNotesQuery,
   useCpTimelineQuery,
@@ -63,6 +64,7 @@ import { CpStageBadge } from './CpStageBadge'
 import { CP_LEADS_PATH, isoToLocalInput, localInputToIso } from './cpShared'
 import CpLogDrawer from './CpLogDrawer'
 import { CpSendMessageModal, type CpChannel } from './CpSendMessageModal'
+import { CpWhatsAppChat } from './CpWhatsAppChat'
 import CpLeadFormDrawer from './CpLeadFormDrawer'
 import CpAssignModal from './CpAssignModal'
 
@@ -855,31 +857,80 @@ function DocumentsTab({ leadId, canEdit }: { leadId: string; canEdit: boolean })
 const CHANNEL_ICONS = { sms: MessageSquareText, email: Mail, whatsapp: MessageCircle } as const
 const CHANNEL_NAMES = { sms: 'SMS', email: 'Email', whatsapp: 'WhatsApp' } as const
 
-/** Every SMS / email / WhatsApp sent to this consultant from its page, newest first, with where it stands now. */
-function CommunicationTab({ leadId }: { leadId: string }) {
-  const { data, isLoading, isError, error, refetch } = useCpMessagesQuery(leadId, { pollingInterval: 30_000 })
+/** The channels the consultant opted out of (STOP, the email's Unsubscribe link), in words. */
+const optedOutNames = (lead: CpLeadDetail) =>
+  (['sms', 'email', 'whatsapp'] as const).filter((c) => lead.optedOut?.[c]).map((c) => CHANNEL_NAMES[c])
+
+/**
+ * Every SMS / email / WhatsApp sent to this consultant from its page and every WhatsApp reply they sent, newest
+ * first, with where it stands now.
+ */
+function CommunicationTab({ lead, canSend }: { lead: CpLeadDetail; canSend: boolean }) {
+  const { data, isLoading, isError, error, refetch } = useCpMessagesQuery(lead._id, { pollingInterval: 30_000 })
+  const [cancelScheduled, { isLoading: cancelling }] = useCpCancelScheduledMutation()
+  const optedOut = optedOutNames(lead)
+  const onCancel = async (messageId: string) => {
+    try {
+      await cancelScheduled({ id: lead._id, messageId }).unwrap()
+      toast.success('Scheduled message cancelled')
+    } catch (err) {
+      toast.error(parseApiError(err).message)
+    }
+  }
+  const banner = optedOut.length > 0 && (
+    <p className="mb-2 flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="cp-opted-out">
+      <TriangleAlert className="h-3.5 w-3.5" /> Opted out of {optedOut.join(', ')}: only a transactional message can be sent there.
+    </p>
+  )
   if (isLoading) return <ListSkeleton />
   if (isError) return <ErrorState message={parseApiError(error).message} onRetry={refetch} error={error} />
-  if (!data?.data.length) return <EmptyState title="No Messages Yet" />
+  if (!data?.data.length)
+    return (
+      <>
+        {banner}
+        <EmptyState title="No Messages Yet" />
+      </>
+    )
   return (
-    <ul className="space-y-2" data-testid="cp-messages">
+    <>
+      {banner}
+      <ul className="space-y-2" data-testid="cp-messages">
       {data.data.map((m) => {
         const Icon = CHANNEL_ICONS[m.channel] ?? Mail
         const failed = ['failed', 'undelivered', 'bounced'].includes(m.status)
+        const reply = m.direction === 'in'
         return (
-          <li key={m._id} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm" data-channel={m.channel}>
+          <li key={m._id} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm" data-channel={m.channel} data-direction={m.direction ?? 'out'}>
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+              <span
+                className={cn(
+                  'flex h-7 w-7 items-center justify-center rounded-full',
+                  reply ? 'bg-emerald-50 text-emerald-600' : 'bg-indigo-50 text-indigo-600'
+                )}
+              >
                 <Icon className="h-3.5 w-3.5" />
               </span>
               <span className="font-medium text-slate-800">{CHANNEL_NAMES[m.channel]}</span>
-              <span className="text-slate-500">· {m.template ?? 'custom message'}</span>
-              <StatusBadge status={m.readAt ? 'read' : m.status} />
+              <span className="text-slate-500">· {reply ? 'Reply from the partner' : m.template ?? 'custom message'}</span>
+              {!reply && <StatusBadge status={m.readAt ? 'read' : m.status} />}
               <span className="ml-auto text-xs text-slate-500">
                 {m.sentBy ?? 'System'} · {formatDateTime(m.sentAt ?? m.createdAt)}
               </span>
             </div>
-            <p className="mt-1.5 text-xs text-slate-500">To {m.to}</p>
+            {m.status === 'scheduled' && m.scheduledAt && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-amber-800" data-testid="cp-message-scheduled">
+                <span>Goes out {formatDateTime(m.scheduledAt)}</span>
+                {canSend && (
+                  <Button variant="ghost" size="sm" className="h-6 px-2 text-red-600" loading={cancelling} onClick={() => onCancel(m._id)}>
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            )}
+            {(m.status === 'cancelled' || m.status === 'skipped') && m.error && (
+              <p className="mt-1 text-xs text-slate-500">{m.error}</p>
+            )}
+            <p className="mt-1.5 text-xs text-slate-500">{reply ? `From ${m.to}` : `To ${m.to}`}</p>
             {m.channel === 'email' ? (
               <p className="mt-1 text-sm font-medium text-slate-700">{m.subject}</p>
             ) : (
@@ -894,7 +945,8 @@ function CommunicationTab({ leadId }: { leadId: string }) {
           </li>
         )
       })}
-    </ul>
+      </ul>
+    </>
   )
 }
 
@@ -967,7 +1019,12 @@ export default function CpLeadDetailPage() {
     ...(canViewFollowUps ? [{ key: 'followups', label: 'Follow-ups', count: openFollowUps }] : []),
     { key: 'notes', label: 'Notes' },
     { key: 'documents', label: 'Documents' },
-    ...(canViewMessages ? [{ key: 'communication', label: 'Communication' }] : []),
+    ...(canViewMessages
+      ? [
+          { key: 'communication', label: 'Communication' },
+          { key: 'whatsapp', label: 'WhatsApp Chat' },
+        ]
+      : []),
     { key: 'history', label: 'History' },
   ]
   const requested = searchParams.get('tab') ?? 'overview'
@@ -1172,7 +1229,9 @@ export default function CpLeadDetailPage() {
         ) : tab === 'documents' ? (
           <DocumentsTab leadId={lead._id} canEdit={canEdit} />
         ) : tab === 'communication' ? (
-          <CommunicationTab leadId={lead._id} />
+          <CommunicationTab lead={lead} canSend={canSend} />
+        ) : tab === 'whatsapp' ? (
+          <CpWhatsAppChat lead={lead} canSend={canSend} />
         ) : tab === 'history' ? (
           <HistoryTab leadId={lead._id} />
         ) : (
