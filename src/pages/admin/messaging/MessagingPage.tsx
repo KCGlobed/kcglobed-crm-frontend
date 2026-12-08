@@ -17,6 +17,8 @@ import {
 } from '../../../services/messagingApi'
 import { statusTone } from '../../../lib/status'
 import { useCurrentUser } from '../../../app/hooks'
+import { can } from '../../../constants/permissions'
+import { CpAutomationsPanel, CpBulkSendsPanel } from '../../consultants/CpCommunicationPanels'
 import { ConfirmDialog } from '../../../components/ui/feedback'
 import { PageHeader, Tabs } from '../../../components/ui/misc'
 import { Badge } from '../../../components/ui/Badge'
@@ -629,29 +631,46 @@ function CampaignsTab() {
   )
 }
 
-// each tab with the one line that says what it is for
-const PAGE_TABS: { key: string; label: string; hint: string; superAdminOnly?: boolean }[] = [
+// each tab with the one line that says what it is for. `partners`: a Channel Partners tab (Communication phase 3) —
+// shown to Communication "edit" on Channel Partners; every other tab to Communication "edit" on the student leads
+const PAGE_TABS: { key: string; label: string; hint: string; superAdminOnly?: boolean; partners?: boolean }[] = [
   { key: 'templates', label: 'Templates', hint: 'The SMS, email and WhatsApp messages you can send to leads.' },
   { key: 'automations', label: 'Automation', hint: 'Messages that go out on their own, and the alerts your team gets.' },
+  { key: 'cp-automations', label: 'Partner Automation', partners: true,
+    hint: 'Channel Partners: a template that goes out on its own when a partner lead reaches a stage — straight away or later. Partner leads only, never the student leads.' },
   { key: 'notifications', label: 'Notifications', hint: 'Every alert and email the CRM sends — to your team, to new accounts and to leads — with its channels, wording and on/off switch.' },
   { key: 'campaigns', label: 'Bulk sends', hint: 'Messages sent to many leads at once, with how each one went.' },
+  { key: 'cp-campaigns', label: 'Partner Bulk sends', partners: true,
+    hint: 'Channel Partners: messages sent to many partner leads at once (started from Partner Leads: tick leads → Send message), with how each one went.' },
   { key: 'texts', label: 'Texts', hint: 'Saved values — a link, a date, a venue — to fill in template variables.' },
   // the dialer (Smartflo) set-up: Super Admin only
   { key: 'calling', label: 'Calling', hint: 'The dialer: counsellors as agents, inbound number routing, webhooks and the call log.', superAdminOnly: true },
 ]
 
-/** Admin: SMS / email / WhatsApp templates, automations, bulk-send reports and the dialer set-up (Go-live §8, GL-39). */
+/**
+ * Admin: SMS / email / WhatsApp templates, automations, bulk-send reports and the dialer set-up (Go-live §8, GL-39),
+ * and the Channel Partners bulk sends and automations. A Partnership Manager (Channel Partners only) sees just the
+ * two Partner tabs; a student-side admin without Channel Partners access, everything else as before.
+ */
 export default function MessagingPage() {
   const user = useCurrentUser()
-  const tabs = PAGE_TABS.filter((t) => !t.superAdminOnly || user?.isSuperAdmin)
+  const students = can(user, 'communications', 'edit')
+  const partners = can(user, 'consultants.communication', 'edit')
+  const tabs = PAGE_TABS.filter(
+    (t) => (t.partners ? partners : students) && (!t.superAdminOnly || user?.isSuperAdmin)
+  )
   // the open tab lives in the URL (?tab=automations), so a refresh or a shared link opens the same tab
   const [params, setParams] = useSearchParams()
-  const tab = tabs.find((t) => t.key === params.get('tab'))?.key ?? 'templates'
-  const setTab = (key: string) => setParams(key === 'templates' ? {} : { tab: key }, { replace: true })
+  const first = tabs[0]?.key ?? 'templates'
+  const tab = tabs.find((t) => t.key === params.get('tab'))?.key ?? first
+  const setTab = (key: string) => setParams(key === first ? {} : { tab: key }, { replace: true })
   return (
     <>
-      <PageHeader title="SMS, Email & WhatsApp" description="Message templates, automatic messages and bulk sends to your leads." />
-      <CreditsStrip />
+      <PageHeader
+        title="SMS, Email & WhatsApp"
+        description={students ? 'Message templates, automatic messages and bulk sends to your leads.' : 'Bulk sends and automatic messages to partner leads.'}
+      />
+      {can(user, 'communications', 'view') && <CreditsStrip />}
       <Tabs tabs={tabs.map(({ key, label }) => ({ key, label }))} active={tab} onChange={setTab} />
       <p className="mt-3 text-xs text-slate-500">{tabs.find((t) => t.key === tab)?.hint}</p>
       <div className="mt-3">
@@ -659,6 +678,10 @@ export default function MessagingPage() {
           <TemplatesTab />
         ) : tab === 'automations' ? (
           <AutomationsTab />
+        ) : tab === 'cp-automations' ? (
+          <CpAutomationsPanel />
+        ) : tab === 'cp-campaigns' ? (
+          <CpBulkSendsPanel />
         ) : tab === 'notifications' ? (
           <NotificationsTab />
         ) : tab === 'texts' ? (

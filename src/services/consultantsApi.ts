@@ -6,7 +6,8 @@ import type {
 import type {
   CpDocument, CpDocuments, CpDuplicateCheck, CpFieldChange, CpActivity, CpFollowUp, CpFollowUpSummary, CpFollowUpView,
   CpImportResult, CpLeadDetail, CpLead, CpLeadListParams, CpLogBody, CpMessage, CpMessageOptions, CpMessagePreview,
-  CpSendMessageBody, CpMeta, CpNote, CpSettings, CpSource, CpStage,
+  CpSendMessageBody, CpMeta, CpNote, CpSettings, CpSource, CpStage, CpChatMessage, CpWhatsAppChat,
+  CpAutomation, CpAutomationBody, CpBulkBody, CpBulkPreview, CpCampaign,
   CpStageCounts, CpStageList, CpStageLogEntry, CpTarget, CpTargetBody, CpTargetListParams, CpTargetOptions,
 } from '../types/consultants'
 
@@ -119,7 +120,56 @@ export const consultantsApi = api.injectEndpoints({
     cpSendMessage: build.mutation<ApiResponse<CpMessage>, { id: string; body: CpSendMessageBody }>({
       query: ({ id, body }) => ({ url: `${BASE}/leads/${id}/messages`, method: 'POST', body }),
       invalidatesTags: (_r, error, { id }) =>
-        error ? [] : [{ type: 'CpMessages', id }, { type: 'CpTimeline', id }, { type: 'CpLead', id }],
+        error ? [] : [{ type: 'CpMessages', id }, { type: 'CpChat', id }, { type: 'CpTimeline', id }, { type: 'CpLead', id }],
+    }),
+    /** Phase 2: the lead's WhatsApp chat (opening it reads the consultant's replies) and a typed reply in the 24 h. */
+    cpWhatsAppChat: build.query<ApiResponse<CpWhatsAppChat>, string>({
+      query: (id) => `${BASE}/leads/${id}/whatsapp`,
+      providesTags: (_r, _e, id) => [{ type: 'CpChat', id }],
+    }),
+    cpSendWhatsAppText: build.mutation<ApiResponse<CpChatMessage>, { id: string; text: string }>({
+      query: ({ id, text }) => ({ url: `${BASE}/leads/${id}/whatsapp`, method: 'POST', body: { text } }),
+      invalidatesTags: (_r, error, { id }) =>
+        error ? [] : [{ type: 'CpChat', id }, { type: 'CpMessages', id }, { type: 'CpTimeline', id }, { type: 'CpLead', id }],
+    }),
+    /** Phase 3: cancel a send still waiting for its time; bulk sends; stage automations. */
+    cpCancelScheduled: build.mutation<ApiResponse<CpMessage>, { id: string; messageId: string }>({
+      query: ({ id, messageId }) => ({ url: `${BASE}/leads/${id}/messages/${messageId}/cancel`, method: 'POST' }),
+      invalidatesTags: (_r, error, { id }) => (error ? [] : [{ type: 'CpMessages', id }, { type: 'CpTimeline', id }]),
+    }),
+    cpBulkOptions: build.query<ApiResponse<Pick<CpMessageOptions, 'templates' | 'fields' | 'savedTexts'>>, void>({
+      query: () => `${BASE}/campaigns/options`,
+    }),
+    cpBulkPreview: build.mutation<ApiResponse<CpBulkPreview>, CpBulkBody>({
+      query: (body) => ({ url: `${BASE}/campaigns/preview`, method: 'POST', body }),
+    }),
+    cpBulkSend: build.mutation<ApiResponse<CpBulkPreview & { campaign: CpCampaign }>, CpBulkBody>({
+      query: (body) => ({ url: `${BASE}/campaigns`, method: 'POST', body }),
+      invalidatesTags: (_r, error) => (error ? [] : ['CpCampaigns', 'CpMessages', 'CpTimeline']),
+    }),
+    cpCampaigns: build.query<ApiResponse<CpCampaign[]>, void>({
+      query: () => `${BASE}/campaigns`,
+      providesTags: ['CpCampaigns'],
+    }),
+    cpCampaign: build.query<ApiResponse<CpCampaign>, string>({
+      query: (id) => `${BASE}/campaigns/${id}`,
+      providesTags: ['CpCampaigns'],
+    }),
+    cpCancelCampaign: build.mutation<ApiResponse<CpCampaign>, string>({
+      query: (id) => ({ url: `${BASE}/campaigns/${id}/cancel`, method: 'POST' }),
+      invalidatesTags: (_r, error) => (error ? [] : ['CpCampaigns']),
+    }),
+    cpAutomations: build.query<ApiResponse<CpAutomation[]>, void>({
+      query: () => `${BASE}/automations`,
+      providesTags: ['CpAutomations'],
+    }),
+    cpSaveAutomation: build.mutation<ApiResponse<CpAutomation>, { id?: string; body: Partial<CpAutomationBody> }>({
+      query: ({ id, body }) => (id ? { url: `${BASE}/automations/${id}`, method: 'PUT', body } : { url: `${BASE}/automations`, method: 'POST', body }),
+      invalidatesTags: (_r, error) => (error ? [] : ['CpAutomations']),
+    }),
+    cpDeleteAutomation: build.mutation<ApiResponse<null>, string>({
+      query: (id) => ({ url: `${BASE}/automations/${id}`, method: 'DELETE' }),
+      invalidatesTags: (_r, error) => (error ? [] : ['CpAutomations']),
     }),
     cpDocuments: build.query<ApiResponse<CpDocuments>, string>({
       query: (id) => `${BASE}/leads/${id}/documents`,
@@ -287,6 +337,18 @@ export const {
   useCpMessageOptionsQuery,
   useCpPreviewMessageMutation,
   useCpSendMessageMutation,
+  useCpWhatsAppChatQuery,
+  useCpSendWhatsAppTextMutation,
+  useCpCancelScheduledMutation,
+  useCpBulkOptionsQuery,
+  useCpBulkPreviewMutation,
+  useCpBulkSendMutation,
+  useCpCampaignsQuery,
+  useCpCampaignQuery,
+  useCpCancelCampaignMutation,
+  useCpAutomationsQuery,
+  useCpSaveAutomationMutation,
+  useCpDeleteAutomationMutation,
   useCpDocumentsQuery,
   useCpUploadDocumentMutation,
   useCpDeleteDocumentMutation,

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
-import { Download, Plus, Upload, UserPlus, X } from 'lucide-react'
+import { Download, Plus, Send, Upload, UserPlus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useCpAssignMutation, useCpLeadsQuery, useCpMetaQuery, useCpStageCountsQuery, cpExportPath } from '../../services/consultantsApi'
 import { useCurrentUser } from '../../app/hooks'
@@ -13,7 +13,8 @@ import { DateRangeFilter } from '../../components/ui/DateRangeFilter'
 import { Checkbox, Select } from '../../components/ui/fields'
 import { authorizedDownload } from '../../lib/download'
 import { cn, formatDate, formatDateTime, parseApiError, timeAgo } from '../../lib/utils'
-import type { CpLead, CpLeadListParams } from '../../types/consultants'
+import type { CpBulkAudience, CpLead, CpLeadListParams } from '../../types/consultants'
+import { CpBulkSendModal } from './CpBulkSendModal'
 import { CpStageBadge } from './CpStageBadge'
 import { CP_LEADS_PATH, cpLeadPath } from './cpShared'
 import CpLeadFormDrawer from './CpLeadFormDrawer'
@@ -43,6 +44,10 @@ export default function CpLeadsPage() {
   const canImport = can(user, 'consultants.leads', 'import')
   const canExport = can(user, 'consultants.leads', 'export')
   const canReassign = can(user, 'consultants.leads', 'reassign')
+  // Communication phase 3: a bulk send to the ticked leads, or to every lead the filters match
+  const canBulk = can(user, 'consultants.communication', 'edit')
+  const canSelect = canReassign || canBulk
+  const [bulk, setBulk] = useState<CpBulkAudience | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
@@ -201,7 +206,7 @@ export default function CpLeadsPage() {
     ),
   }
   const columns: Column<CpLead>[] = [
-    ...(canReassign ? [selectColumn] : []),
+    ...(canSelect ? [selectColumn] : []),
     {
       key: 'leadNo',
       header: 'Lead No',
@@ -345,6 +350,17 @@ export default function CpLeadsPage() {
         description="Channel Partners · consultant leads"
         actions={
           <>
+            {canBulk && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setBulk({ selectAll: true, filters })}
+                title={hasFilters ? 'Send one template to every lead these filters match' : 'Send one template to every lead in the list'}
+                data-testid="cp-bulk-all"
+              >
+                <Send className="h-3.5 w-3.5" /> Bulk message
+              </Button>
+            )}
             {canExport && (
               <Button variant="outline" size="sm" onClick={onExport} loading={exporting} data-testid="cp-export">
                 {!exporting && <Download className="h-3.5 w-3.5" />} Export
@@ -468,10 +484,17 @@ export default function CpLeadsPage() {
         </div>
       )}
 
-      {canReassign && selected.length > 0 && (
+      {canSelect && selected.length > 0 && (
         <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm shadow-sm">
           <b className="text-brand-800">{selected.length} selected</b>
           <div className="ml-auto flex flex-wrap items-center gap-2">
+            {canBulk && (
+              <Button size="sm" variant="outline" className="bg-white" onClick={() => setBulk({ leadIds: selected })} data-testid="cp-bulk-selected">
+                <Send className="h-3.5 w-3.5" /> Send message
+              </Button>
+            )}
+            {canReassign && (
+              <>
             <Select
               aria-label="Assign to"
               data-testid="cp-assign-owner"
@@ -490,6 +513,8 @@ export default function CpLeadsPage() {
             <Button size="sm" onClick={onAssign} loading={assigning} disabled={!assignTo} data-testid="cp-assign">
               {!assigning && <UserPlus className="h-3.5 w-3.5" />} Assign
             </Button>
+              </>
+            )}
             <Button size="sm" variant="ghost" onClick={clearSelection}>
               Clear
             </Button>
@@ -541,6 +566,22 @@ export default function CpLeadsPage() {
       />
 
       <CpLeadFormDrawer open={addOpen} onClose={() => setAddOpen(false)} />
+      {bulk && (
+        <CpBulkSendModal
+          audience={bulk}
+          who={
+            'leadIds' in bulk
+              ? `${bulk.leadIds.length} selected lead${bulk.leadIds.length === 1 ? '' : 's'}`
+              : hasFilters
+                ? 'every lead these filters match'
+                : 'every lead in the list'
+          }
+          onClose={() => {
+            if ('leadIds' in bulk) clearSelection()
+            setBulk(null)
+          }}
+        />
+      )}
     </>
   )
 }
