@@ -17,7 +17,10 @@ import type { StaffAlertBody, StaffAlertRow, StaffAlertsResponse } from '../../.
 import { LeadFilterPanel } from '../../leads/LeadFilterPanel'
 import { describeCondition } from './automationText'
 import { DELAY_UNITS, joinDelay, splitDelay } from './automationTime'
-import { CHANNEL_FIELDS, capabilitiesOf, dayRange, describeTest, errorChannel, fill, kindOf, needsDlt, type ChannelTab } from './notifications'
+import {
+  CHANNEL_FIELDS, capabilitiesOf, dayRange, describeTest, errorChannel, fill, kindOf, needsDlt, smsDetailsMissing, smsNeeds,
+  type ChannelTab,
+} from './notifications'
 
 /** the text fields a placeholder can be inserted into (the `name` attribute of each box) */
 type TextKey = 'emailSubject' | 'emailBody' | 'smsBody' | 'pushTitle' | 'pushBody'
@@ -138,7 +141,8 @@ export function StaffAlertDrawer({ alert, isNew, options, onClose, prefill }: {
   const placeholders = options.placeholders[alert.trigger ?? 'custom'] ?? []
   const samples: Record<string, string> = Object.fromEntries(placeholders.map((p) => [p.key, p.sample]))
   const untouched = alert.trigger === 'lead_untouched'
-  const dlt = options.smsProvider === 'webinfosys'
+  const needs = smsNeeds(options)
+  const dlt = needs.sender || needs.template  // a DLT gateway (not the console stand-in)
   const hours = `${options.workingHours.start}–${options.workingHours.end} ${dayRange(options.workingHours.days)}`
   const current = tabs.find((t) => t.key === tab) ?? tabs[0] ?? TABS[0]
   const subject = alert.subjectLabel ?? (alert.trigger === 'follow_up_reminder' ? "The follow-up's counsellor" : "The lead's counsellor")
@@ -536,16 +540,16 @@ export function StaffAlertDrawer({ alert, isNew, options, onClose, prefill }: {
                             {[form.smsSenderId, form.smsDltTemplateId].filter(Boolean).join(' · ')}
                           </span>
                         ) : null}
-                        {dlt && !(form.smsSenderId && form.smsDltTemplateId) && <span className="ml-1.5 font-normal text-amber-700">needed before SMS can go out</span>}
+                        {smsDetailsMissing(needs, form) && <span className="ml-1.5 font-normal text-amber-700">needed before SMS can go out</span>}
                       </span>
                       <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', dltOpen && 'rotate-180')} />
                     </button>
                     {dltOpen && (
                       <div className="grid gap-3 border-t border-slate-200 p-3 sm:grid-cols-3">
-                        <FormField label="Sender id" required={form.smsEnabled && dlt} error={errors.smsSenderId}>
+                        <FormField label="Sender id" required={form.smsEnabled && needs.sender} error={errors.smsSenderId}>
                           <Input value={form.smsSenderId ?? ''} onChange={(e) => set('smsSenderId', e.target.value)} maxLength={20} placeholder="GCCKCG" />
                         </FormField>
-                        <FormField label="Template id" required={form.smsEnabled && dlt} error={errors.smsDltTemplateId}>
+                        <FormField label="Template id" required={form.smsEnabled && needs.template} error={errors.smsDltTemplateId}>
                           <Input value={form.smsDltTemplateId ?? ''} onChange={(e) => set('smsDltTemplateId', e.target.value)} maxLength={40} />
                         </FormField>
                         <FormField label="Type" error={errors.smsDltType}>

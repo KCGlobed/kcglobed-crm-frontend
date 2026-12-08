@@ -1610,7 +1610,7 @@ export interface LeadMessage {
   readAt?: string
   /** console-sms / console-email only log the message, so their sent/delivered status is a stand-in */
   provider?: string
-  /** the gateway's id for the message (e.g. Webinfosys MessageId), for delivery reports */
+  /** the gateway's id for the message (e.g. BhashSMS "S.45657"), for delivery reports */
   providerMessageId?: string
   trigger?: string
   sentBy?: string
@@ -1870,8 +1870,10 @@ export interface StaffAlertsResponse {
   /** per built-in trigger, and "custom" for an added alert */
   placeholders: Record<string, StaffAlertPlaceholder[]>
   workingHours: { start: string; end: string; days: number[] }
-  /** "webinfosys" needs a DLT sender id + template id before SMS can be switched on; "console" only logs */
+  /** the SMS gateway in use: "bhashsms", "webinfosys", or "console" (only logs) */
   smsProvider: string
+  /** what that gateway needs on an alert before its SMS can be switched on: "senderId", "dltTemplateId" */
+  smsRequires?: string[]
   dltTypes: string[]
   reminderOptions: number[]
   offsetRange: [number, number]

@@ -32,6 +32,27 @@ export function needsDlt(errors: Record<string, string>): boolean {
   return Object.keys(errors).some((k) => k.startsWith('smsDlt') || k === 'smsSenderId')
 }
 
+/** What the SMS gateway must be given on an alert before its SMS can be switched on. */
+export interface SmsNeeds {
+  sender: boolean
+  template: boolean
+}
+
+/**
+ * By gateway: Webinfosys is sent the DLT sender id and template id; BhashSMS the sender id only (it matches the
+ * text against the templates approved in its panel); the console stand-in nothing. A backend from before
+ * `smsRequires` names only its provider, where Webinfosys was the one gateway.
+ */
+export function smsNeeds(options: Pick<StaffAlertsResponse, 'smsProvider' | 'smsRequires'>): SmsNeeds {
+  const list = options.smsRequires ?? (options.smsProvider === 'webinfosys' ? ['senderId', 'dltTemplateId'] : [])
+  return { sender: list.includes('senderId'), template: list.includes('dltTemplateId') }
+}
+
+/** True while an alert lacks something the gateway needs (the amber "needed before SMS can go out"). */
+export function smsDetailsMissing(needs: SmsNeeds, row: { smsSenderId?: string | null; smsDltTemplateId?: string | null }): boolean {
+  return (needs.sender && !row.smsSenderId) || (needs.template && !row.smsDltTemplateId)
+}
+
 /** The API key of a row: a built-in trigger, or an added alert's id. */
 export const alertKey = (row: Pick<StaffAlertRow, 'trigger' | '_id'>): string => row.trigger ?? row._id
 

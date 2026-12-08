@@ -55,6 +55,9 @@ export interface SmsCredits extends ChannelCreditsBase {
   channel: 'sms'
   credits: number | null
   pools: { label: string; credits: number }[]
+  /** the gateway the balance comes from ("bhashsms") and its name on screen ("BhashSMS"); null when none is connected */
+  provider?: string | null
+  providerLabel?: string | null
 }
 export interface WhatsAppCredits extends ChannelCreditsBase {
   channel: 'whatsapp'

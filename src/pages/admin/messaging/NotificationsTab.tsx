@@ -20,7 +20,7 @@ import { StaffAlertsTable } from './StaffAlertsTable'
 const HINT: Record<NotificationsView, string> = {
   staff:
     "Every alert is always in each person's bell. Push also needs the person to allow push notifications in the bell menu. " +
-    'Email goes to their address, SMS to their mobile — SMS needs the DLT sender and template ids when Webinfosys is the provider. ' +
+    'Email goes to their address, SMS to their mobile — SMS needs the DLT sender id, and its text must match a DLT-approved template. ' +
     'Built-in alerts cannot be deleted: switch them off instead.',
   account: 'Sent to a user when their account is created, a temporary password is issued, or they ask to reset it. They are always on; edit the wording or send yourself a test.',
   lead: AUTOMATION_RULES,
