@@ -4,8 +4,7 @@ import { RequireAuth, RequirePermission } from './guards'
 import AppLayout from '../layouts/AppLayout'
 import { Spinner } from '../components/ui/feedback'
 import { useCurrentUser } from '../app/hooks'
-import { can } from '../constants/permissions'
-import { NAV_SECTIONS } from '../constants/navigation'
+import { NAV_SECTIONS, canSeeNavItem } from '../constants/navigation'
 
 const LoginPage = lazy(() => import('../pages/auth/LoginPage'))
 const ForgotPasswordPage = lazy(() => import('../pages/auth/ForgotPasswordPage'))
@@ -39,7 +38,6 @@ const CpFollowUpsPage = lazy(() => import('../pages/consultants/CpFollowUpsPage'
 const CpStagesPage = lazy(() => import('../pages/consultants/CpStagesPage'))
 const CpTargetsPage = lazy(() => import('../pages/consultants/CpTargetsPage'))
 const CpReportsPage = lazy(() => import('../pages/consultants/CpReportsPage'))
-const CpCommunicationPage = lazy(() => import('../pages/consultants/CpCommunicationPage'))
 
 function PageLoader() {
   return (
@@ -56,7 +54,7 @@ function Lazy({ children }: { children: ReactNode }) {
 /** Sends users to the first module they can actually open. */
 function HomeRedirect() {
   const user = useCurrentUser()
-  const first = NAV_SECTIONS.flatMap((s) => s.items).find((i) => can(user, i.module, i.action))
+  const first = NAV_SECTIONS.flatMap((s) => s.items).find((i) => canSeeNavItem(user, i))
   return <Navigate to={first?.path ?? '/app/profile'} replace />
 }
 
@@ -109,7 +107,7 @@ export default function AppRoutes() {
         <Route path="admin/teams" element={<RequirePermission module="teams"><Lazy><TeamsPage /></Lazy></RequirePermission>} />
         <Route path="admin/teams/:id" element={<RequirePermission module="teams"><Lazy><TeamDetailPage /></Lazy></RequirePermission>} />
         <Route path="admin/masters" element={<RequirePermission module="masters"><Lazy><MastersPage /></Lazy></RequirePermission>} />
-        <Route path="admin/messaging" element={<RequirePermission module="communications" action="edit"><Lazy><MessagingPage /></Lazy></RequirePermission>} />
+        <Route path="admin/messaging" element={<RequirePermission module="communications" action="edit" or={{ module: 'consultants.communication', action: 'edit' }}><Lazy><MessagingPage /></Lazy></RequirePermission>} />
         <Route path="admin/messaging/email/:id" element={<RequirePermission module="communications" action="edit"><Lazy><EmailDesignerPage /></Lazy></RequirePermission>} />
         <Route path="admin/messaging/whatsapp/:id" element={<RequirePermission module="communications" action="edit"><Lazy><WhatsAppTemplateBuilder /></Lazy></RequirePermission>} />
         <Route path="admin/round-robin" element={<RequirePermission module="round_robin"><Lazy><RoundRobinPage /></Lazy></RequirePermission>} />
@@ -122,7 +120,8 @@ export default function AppRoutes() {
         <Route path="consultants/stages" element={<RequirePermission module="consultants.stages"><Lazy><CpStagesPage /></Lazy></RequirePermission>} />
         <Route path="consultants/targets" element={<RequirePermission module="consultants.targets"><Lazy><CpTargetsPage /></Lazy></RequirePermission>} />
         <Route path="consultants/reports" element={<RequirePermission module="consultants.reports"><Lazy><CpReportsPage /></Lazy></RequirePermission>} />
-        <Route path="consultants/communication" element={<RequirePermission module="consultants.communication" action="edit"><Lazy><CpCommunicationPage /></Lazy></RequirePermission>} />
+        {/* the Partner Communication page moved into Communication (Partner Bulk sends / Partner Automation): old links land there */}
+        <Route path="consultants/communication" element={<Navigate to="/app/admin/messaging?tab=cp-campaigns" replace />} />
         <Route path="profile" element={<Lazy><ProfilePage /></Lazy>} />
         <Route path="notifications" element={<Lazy><NotificationsPage /></Lazy>} />
         <Route path="forbidden" element={<Forbidden />} />

@@ -3,8 +3,7 @@ import { ChevronsLeft, ChevronsRight, X } from 'lucide-react'
 import logo from '../../assets/logo-gcc.png'
 import logoMark from '../../assets/logo-gcc-mark.png'
 import { useCurrentUser } from '../../app/hooks'
-import { NAV_SECTIONS } from '../../constants/navigation'
-import { can } from '../../constants/permissions'
+import { NAV_SECTIONS, canSeeNavItem } from '../../constants/navigation'
 import { cn } from '../../lib/utils'
 
 /**
@@ -58,7 +57,7 @@ export function Sidebar({
         <nav className={cn('flex-1 space-y-5 overflow-y-auto py-4', mini ? 'px-2' : 'px-3')} aria-label="Main">
           {NAV_SECTIONS.map((section, i) => {
             const items = section.items.filter(
-              (item) => can(user, item.module, item.action) && (!item.superAdminOnly || user?.isSuperAdmin)
+              (item) => canSeeNavItem(user, item) && (!item.superAdminOnly || user?.isSuperAdmin)
             )
             if (!items.length) return null
             return (

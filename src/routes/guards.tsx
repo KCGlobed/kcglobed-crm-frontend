@@ -42,14 +42,17 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 export function RequirePermission({
   module,
   action = 'view',
+  or,
   children,
 }: {
   module: ModuleKey
   action?: ActionKey
+  /** a second permission that opens the page too (Communication: the student side, or Channel Partners) */
+  or?: { module: ModuleKey; action?: ActionKey }
   children: ReactNode
 }) {
   const user = useAppSelector((s) => s.auth.user)
-  if (!can(user, module, action)) {
+  if (!can(user, module, action) && !(or && can(user, or.module, or.action ?? 'view'))) {
     return <Navigate to="/app/forbidden" replace />
   }
   return <>{children}</>

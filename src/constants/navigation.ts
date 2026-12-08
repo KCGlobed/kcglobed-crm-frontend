@@ -9,7 +9,6 @@ import {
   Layers,
   MessageSquareText,
   LayoutDashboard,
-  Send,
   Settings2,
   ShieldCheck,
   Shuffle,
@@ -18,6 +17,7 @@ import {
   Users,
 } from 'lucide-react'
 import type { ActionKey, ModuleKey } from '../types/models'
+import { can } from './permissions'
 
 export interface NavItem {
   label: string
@@ -25,8 +25,15 @@ export interface NavItem {
   module: ModuleKey
   /** permission action needed to see the item (default view) */
   action?: ActionKey
+  /** a second permission that shows the item too (Communication: the student side, or Channel Partners) */
+  or?: { module: ModuleKey; action?: ActionKey }
   superAdminOnly?: boolean
   icon: typeof LayoutDashboard
+}
+
+/** Whether a user sees a nav item: its own permission, or its `or` one. */
+export function canSeeNavItem(user: Parameters<typeof can>[0], item: NavItem): boolean {
+  return can(user, item.module, item.action) || (!!item.or && can(user, item.or.module, item.or.action))
 }
 
 export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
@@ -47,8 +54,6 @@ export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
       { label: 'Partner Follow-ups', path: '/app/consultants/follow-ups', module: 'consultants.follow_ups', icon: CalendarCheck },
       { label: 'Partner Targets', path: '/app/consultants/targets', module: 'consultants.targets', icon: Target },
       { label: 'Partner Reports', path: '/app/consultants/reports', module: 'consultants.reports', icon: BarChart3 },
-      // Communication phase 3: bulk sends and stage automations (Communication "edit": the Partnership Manager)
-      { label: 'Partner Communication', path: '/app/consultants/communication', module: 'consultants.communication', action: 'edit', icon: Send },
       { label: 'Lead Stages', path: '/app/consultants/stages', module: 'consultants.stages', icon: Layers },
     ],
   },
@@ -57,7 +62,9 @@ export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
     items: [
       { label: 'Users & Access', path: '/app/admin/users', module: 'users', icon: UserCog },
       { label: 'Teams', path: '/app/admin/teams', module: 'teams', icon: Users },
-      { label: 'Communication', path: '/app/admin/messaging', module: 'communications', action: 'edit', icon: MessageSquareText },
+      // also the Partnership Manager's (Channel Partners Communication "edit"): the Partner Automation / Bulk sends tabs
+      { label: 'Communication', path: '/app/admin/messaging', module: 'communications', action: 'edit',
+        or: { module: 'consultants.communication', action: 'edit' }, icon: MessageSquareText },
       { label: 'Round Robin', path: '/app/admin/round-robin', module: 'round_robin', icon: Shuffle },
       { label: 'Masters', path: '/app/admin/masters', module: 'masters', icon: Settings2 },
       { label: 'Activity Log', path: '/app/admin/audit', module: 'audit', icon: ShieldCheck },

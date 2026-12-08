@@ -1,5 +1,9 @@
+/**
+ * Channel Partners › Communication phase 3 inside Administration → Communication: the Partner Bulk sends and Partner
+ * Automation tabs (MessagingPage). Their own endpoints (/consultants/campaigns, /consultants/automations) and tables:
+ * nothing here reads or changes the student bulk sends and automations.
+ */
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import { Pencil, Plus, Square, Trash2, TriangleAlert, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -17,21 +21,13 @@ import { Button } from '../../components/ui/Button'
 import { ConfirmDialog, EmptyState, ErrorState, Skeleton } from '../../components/ui/feedback'
 import { Checkbox, FormField, Input, Select } from '../../components/ui/fields'
 import { Modal } from '../../components/ui/Modal'
-import { PageHeader } from '../../components/ui/misc'
 import { dltVariableCount } from '../../lib/smsTemplate'
 import { sendOptionLabel, waVariableCount } from '../../lib/whatsappFormat'
 import { formatDateTime, parseApiError } from '../../lib/utils'
 import { DltVariableFields } from '../leads/DltVariableFields'
 import type { CpAutomation, CpCampaign } from '../../types/consultants'
-import { CP_LEADS_PATH } from './cpShared'
-import { CpTabs } from './CpTabs'
 
-type Tab = 'bulk' | 'automations'
 type Channel = 'sms' | 'email' | 'whatsapp'
-const TABS: { key: Tab; label: string }[] = [
-  { key: 'bulk', label: 'Bulk sends' },
-  { key: 'automations', label: 'Automations' },
-]
 const CHANNEL_NAMES: Record<Channel, string> = { sms: 'SMS', email: 'Email', whatsapp: 'WhatsApp' }
 const STATUS_TONES: Record<string, 'green' | 'amber' | 'red' | 'slate' | 'blue'> = {
   done: 'green', sending: 'blue', scheduled: 'amber', cancelled: 'slate',
@@ -142,7 +138,8 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
   )
 }
 
-function BulkSendsTab() {
+/** Communication → Partner Bulk sends: the Channel Partners bulk sends (started from Partner Leads) and their reports. */
+export function CpBulkSendsPanel() {
   const { data, isLoading, isError, error, refetch } = useCpCampaignsQuery(undefined, { pollingInterval: 30_000 })
   const [open, setOpen] = useState<string | null>(null)
   if (isLoading) return <Skeleton className="h-48 w-full" />
@@ -429,35 +426,19 @@ function AutomationsTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (a: CpAu
 }
 
 /**
- * Channel Partners › Communication (phase 3): the bulk sends started from Partner Leads with their reports (Stop /
- * Cancel), and the stage automations. Communication "edit" (the Partnership Manager by default) opens it.
+ * Communication → Partner Automation: the Channel Partners stage automations, with Add / Edit / On-Off / Delete.
+ * Communication "edit" on Channel Partners (the Partnership Manager by default) sees it.
  */
-export default function CpCommunicationPage() {
-  const [params, setParams] = useSearchParams()
-  const tab: Tab = TABS.find((t) => t.key === params.get('tab'))?.key ?? 'bulk'
+export function CpAutomationsPanel() {
   const [form, setForm] = useState<{ automation: CpAutomation | null } | null>(null)
   return (
     <>
-      <PageHeader
-        title="Partner Communication"
-        description="Bulk sends to partner leads and the messages that go out on their own when a lead reaches a stage. Only Channel Partners leads, never the student leads."
-        breadcrumbs={[{ label: 'Channel Partners', to: CP_LEADS_PATH }, { label: 'Communication' }]}
-        actions={
-          tab === 'automations' ? (
-            <Button onClick={() => setForm({ automation: null })} data-testid="cp-automation-add">
-              <Plus className="h-4 w-4" /> Add automation
-            </Button>
-          ) : undefined
-        }
-      />
-      <CpTabs tabs={TABS} active={tab} onChange={(key) => setParams(key === 'bulk' ? {} : { tab: key }, { replace: true })} testIdPrefix="cp-comm-tab" />
-      <div className="mt-4">
-        {tab === 'bulk' ? (
-          <BulkSendsTab />
-        ) : (
-          <AutomationsTab onAdd={() => setForm({ automation: null })} onEdit={(a) => setForm({ automation: a })} />
-        )}
+      <div className="mb-3 flex justify-end">
+        <Button size="sm" onClick={() => setForm({ automation: null })} data-testid="cp-automation-add">
+          <Plus className="h-3.5 w-3.5" /> Add partner automation
+        </Button>
       </div>
+      <AutomationsTab onAdd={() => setForm({ automation: null })} onEdit={(a) => setForm({ automation: a })} />
       {form && <AutomationForm automation={form.automation} onClose={() => setForm(null)} />}
     </>
   )
