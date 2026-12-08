@@ -1,13 +1,13 @@
 import { api } from './api'
 import type { ReportScheduleBody } from './reportsApi'
 import type {
-  ApiListResponse, ApiResponse, ReportDefinition, ReportResult, ReportRun, ReportSchedule,
+  ApiListResponse, ApiResponse, CallProofFile, ReportDefinition, ReportResult, ReportRun, ReportSchedule,
 } from '../types/models'
 import type {
   CpDocument, CpDocuments, CpDuplicateCheck, CpFieldChange, CpActivity, CpFollowUp, CpFollowUpSummary, CpFollowUpView,
   CpImportResult, CpLeadDetail, CpLead, CpLeadListParams, CpLogBody, CpMessage, CpMessageOptions, CpMessagePreview,
   CpSendMessageBody, CpMeta, CpNote, CpSettings, CpSource, CpStage, CpChatMessage, CpWhatsAppChat,
-  CpAutomation, CpAutomationBody, CpBulkBody, CpBulkPreview, CpCampaign,
+  CpAutomation, CpAutomationBody, CpBulkBody, CpBulkPreview, CpCampaign, CpCall,
   CpStageCounts, CpStageList, CpStageLogEntry, CpTarget, CpTargetBody, CpTargetListParams, CpTargetOptions,
 } from '../types/consultants'
 
@@ -131,6 +131,14 @@ export const consultantsApi = api.injectEndpoints({
       query: ({ id, text }) => ({ url: `${BASE}/leads/${id}/whatsapp`, method: 'POST', body: { text } }),
       invalidatesTags: (_r, error, { id }) =>
         error ? [] : [{ type: 'CpChat', id }, { type: 'CpMessages', id }, { type: 'CpTimeline', id }, { type: 'CpLead', id }],
+    }),
+    /** Log Call → "Call made": a screenshot / recording uploaded before the call is saved, and the lead page's Re-upload. */
+    cpUploadCallProof: build.mutation<ApiResponse<CallProofFile>, FormData>({
+      query: (body) => ({ url: `${BASE}/calls/proofs`, method: 'POST', body }),
+    }),
+    cpReplaceCallProofs: build.mutation<ApiResponse<CpCall>, { callId: string; leadId: string; screenshotIds?: string[]; recordingId?: string }>({
+      query: ({ callId, screenshotIds, recordingId }) => ({ url: `${BASE}/calls/${callId}/proofs`, method: 'POST', body: { screenshotIds, recordingId } }),
+      invalidatesTags: (_r, error, { leadId }) => (error ? [] : [{ type: 'CpLead', id: leadId }, { type: 'CpTimeline', id: leadId }]),
     }),
     /** Phase 3: cancel a send still waiting for its time; bulk sends; stage automations. */
     cpCancelScheduled: build.mutation<ApiResponse<CpMessage>, { id: string; messageId: string }>({
@@ -340,6 +348,8 @@ export const {
   useCpWhatsAppChatQuery,
   useCpSendWhatsAppTextMutation,
   useCpCancelScheduledMutation,
+  useCpUploadCallProofMutation,
+  useCpReplaceCallProofsMutation,
   useCpBulkOptionsQuery,
   useCpBulkPreviewMutation,
   useCpBulkSendMutation,

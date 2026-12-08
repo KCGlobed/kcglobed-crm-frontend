@@ -5,10 +5,11 @@ import { authorizedDownload, useAuthorizedObjectUrl } from '../../lib/download'
 import { formatHms } from '../../lib/durations'
 import { formatDateTime, parseApiError } from '../../lib/utils'
 import { useReplaceCallProofsMutation } from '../../services/leadsApi'
+import { useCpReplaceCallProofsMutation } from '../../services/consultantsApi'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { CallProofField, type ProofValue } from './CallProofField'
-import { callScreenshots, proofPath, type ProofCall } from './callProofFiles'
+import { callScreenshots, proofPath, type ProofCall, type ProofSection } from './callProofFiles'
 import type { CallLog, CallProofFile } from '../../types/models'
 
 /**
@@ -22,20 +23,23 @@ export function CallProofPreview({
   description,
   actions,
   onClose,
+  section = 'leads',
 }: {
   call: ProofCall
   title: string
   description?: string
   actions?: ReactNode
   onClose: () => void
+  /** a Channel Partners call: its files come from /consultants/calls/… (a student call's by default) */
+  section?: ProofSection
 }) {
   const shots = callScreenshots(call)
   const [index, setIndex] = useState(0)
   const shown = shots[index] ?? null
-  const shot = useAuthorizedObjectUrl(shown ? proofPath(call._id, shown) : null)
-  const rec = useAuthorizedObjectUrl(call.recording ? proofPath(call._id, call.recording) : null)
+  const shot = useAuthorizedObjectUrl(shown ? proofPath(call._id, shown, section) : null)
+  const rec = useAuthorizedObjectUrl(call.recording ? proofPath(call._id, call.recording, section) : null)
   const download = (proof: CallProofFile) =>
-    authorizedDownload(`${proofPath(call._id, proof)}?download=1`, proof.fileName).catch((e) => toast.error(parseApiError(e).message))
+    authorizedDownload(`${proofPath(call._id, proof, section)}?download=1`, proof.fileName).catch((e) => toast.error(parseApiError(e).message))
 
   return (
     <Modal open onClose={onClose} title={title} description={description} size="xl">
@@ -123,8 +127,22 @@ export function CallProofPreview({
  * empty here stays as it is. The files upload as they are picked (or pasted), as in the Log Call drawer, and
  * replace the old ones on Save.
  */
-export function ReuploadCallProofs({ call, leadId, onClose }: { call: CallLog; leadId: string; onClose: () => void }) {
-  const [replace, { isLoading }] = useReplaceCallProofsMutation()
+export function ReuploadCallProofs({
+  call,
+  leadId,
+  onClose,
+  section = 'leads',
+}: {
+  call: ProofCall & Pick<CallLog, 'createdAt'>
+  leadId: string
+  onClose: () => void
+  /** a Channel Partners call: its own upload and replace endpoints (a student call's by default) */
+  section?: ProofSection
+}) {
+  const [replaceLead, { isLoading: leadBusy }] = useReplaceCallProofsMutation()
+  const [replaceCp, { isLoading: cpBusy }] = useCpReplaceCallProofsMutation()
+  const replace = section === 'consultants' ? replaceCp : replaceLead
+  const isLoading = section === 'consultants' ? cpBusy : leadBusy
   const [screenshots, setScreenshots] = useState<ProofValue[]>([])
   const [recording, setRecording] = useState<ProofValue[]>([])
   const [shotBusy, setShotBusy] = useState(false)
@@ -187,8 +205,8 @@ export function ReuploadCallProofs({ call, leadId, onClose }: { call: CallLog; l
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
           This call has {now}. A new screenshot replaces its screenshot{current.length > 1 ? 's' : ''}, and a new recording replaces its recording. Leave one empty to keep it.
         </p>
-        <CallProofField kind="screenshot" value={screenshots} onChange={setScreenshots} onBusy={setShotBusy} pasted={pasted} error={errors.screenshotId} />
-        <CallProofField kind="recording" value={recording} onChange={setRecording} onBusy={setRecBusy} error={errors.recordingId} />
+        <CallProofField kind="screenshot" section={section} value={screenshots} onChange={setScreenshots} onBusy={setShotBusy} pasted={pasted} error={errors.screenshotId} />
+        <CallProofField kind="recording" section={section} value={recording} onChange={setRecording} onBusy={setRecBusy} error={errors.recordingId} />
       </div>
     </Modal>
   )

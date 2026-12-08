@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react'
 import { FileAudio, ImagePlus, Loader2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useUploadCallProofMutation } from '../../services/leadsApi'
+import { useCpUploadCallProofMutation } from '../../services/consultantsApi'
+import type { ProofSection } from './callProofFiles'
 import { FormField } from '../../components/ui/fields'
 import { cn, parseApiError } from '../../lib/utils'
 
@@ -31,8 +33,11 @@ export function CallProofField({
   onBusy,
   error,
   pasted,
+  section = 'leads',
 }: {
   kind: 'screenshot' | 'recording'
+  /** a Channel Partners call: its own upload endpoint (the student one by default) */
+  section?: ProofSection
   required?: boolean
   /** the current upload, if any (a list of at most one, as the drawer sends it) */
   value: ProofValue[]
@@ -44,7 +49,10 @@ export function CallProofField({
 }) {
   const rule = PROOF_RULES[kind]
   const input = useRef<HTMLInputElement>(null)
-  const [upload, { isLoading }] = useUploadCallProofMutation()
+  const [uploadLead, { isLoading: leadBusy }] = useUploadCallProofMutation()
+  const [uploadCp, { isLoading: cpBusy }] = useCpUploadCallProofMutation()
+  const upload = section === 'consultants' ? uploadCp : uploadLead
+  const isLoading = section === 'consultants' ? cpBusy : leadBusy
   // the current value for the async upload and the unmount cleanup (a prop read after an await is stale)
   const latest = useRef(value)
   useEffect(() => {
@@ -108,7 +116,8 @@ export function CallProofField({
   const Icon = kind === 'screenshot' ? ImagePlus : FileAudio
   const hint =
     kind === 'screenshot'
-      ? `The call screen showing its duration · PNG, JPG, WEBP up to ${rule.maxMb} MB · you can also paste`
+      ? // a Channel Partners call's screenshot is optional (a student call's is required)
+        `${section === 'consultants' && !required ? 'Optional · ' : ''}The call screen showing its duration · PNG, JPG, WEBP up to ${rule.maxMb} MB · you can also paste`
       : `Optional · MP3, M4A, MP4, WAV, OGG, AAC, AMR, WEBM up to ${rule.maxMb} MB`
   const current = value[0]
   return (

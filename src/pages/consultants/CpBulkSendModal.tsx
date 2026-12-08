@@ -85,7 +85,7 @@ export function CpBulkSendModal({ audience, who, onClose }: { audience: CpBulkAu
     try {
       const res = await send(body()).unwrap()
       toast.success(res.data.campaign.status === 'scheduled' && schedule ? `${label} bulk send scheduled` : `${label} bulk send started`, {
-        description: 'Its report: Communication → Partner Bulk sends',
+        description: 'Its report: Communication → Bulk sends → Channel Partners',
       })
       onClose()
     } catch (err) {

@@ -120,8 +120,8 @@ export default function AppRoutes() {
         <Route path="consultants/stages" element={<RequirePermission module="consultants.stages"><Lazy><CpStagesPage /></Lazy></RequirePermission>} />
         <Route path="consultants/targets" element={<RequirePermission module="consultants.targets"><Lazy><CpTargetsPage /></Lazy></RequirePermission>} />
         <Route path="consultants/reports" element={<RequirePermission module="consultants.reports"><Lazy><CpReportsPage /></Lazy></RequirePermission>} />
-        {/* the Partner Communication page moved into Communication (Partner Bulk sends / Partner Automation): old links land there */}
-        <Route path="consultants/communication" element={<Navigate to="/app/admin/messaging?tab=cp-campaigns" replace />} />
+        {/* the Partner Communication page moved into Communication (Bulk sends / Automation → Channel Partners): old links land there */}
+        <Route path="consultants/communication" element={<Navigate to="/app/admin/messaging?tab=campaigns&for=partners" replace />} />
         <Route path="profile" element={<Lazy><ProfilePage /></Lazy>} />
         <Route path="notifications" element={<Lazy><NotificationsPage /></Lazy>} />
         <Route path="forbidden" element={<Forbidden />} />

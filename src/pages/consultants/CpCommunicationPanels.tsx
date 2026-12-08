@@ -1,6 +1,6 @@
 /**
- * Channel Partners › Communication phase 3 inside Administration → Communication: the Partner Bulk sends and Partner
- * Automation tabs (MessagingPage). Their own endpoints (/consultants/campaigns, /consultants/automations) and tables:
+ * Channel Partners › Communication phase 3 inside Administration → Communication: the Channel Partners part of the
+ * Bulk sends and Automation tabs (MessagingPage, ?for=partners). Their own endpoints (/consultants/campaigns, /consultants/automations) and tables:
  * nothing here reads or changes the student bulk sends and automations.
  */
 import { useState } from 'react'
@@ -138,7 +138,7 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
   )
 }
 
-/** Communication → Partner Bulk sends: the Channel Partners bulk sends (started from Partner Leads) and their reports. */
+/** Communication → Bulk sends → Channel Partners: the Channel Partners bulk sends (started from Partner Leads) and their reports. */
 export function CpBulkSendsPanel() {
   const { data, isLoading, isError, error, refetch } = useCpCampaignsQuery(undefined, { pollingInterval: 30_000 })
   const [open, setOpen] = useState<string | null>(null)
@@ -426,7 +426,7 @@ function AutomationsTab({ onAdd, onEdit }: { onAdd: () => void; onEdit: (a: CpAu
 }
 
 /**
- * Communication → Partner Automation: the Channel Partners stage automations, with Add / Edit / On-Off / Delete.
+ * Communication → Automation → Channel Partners: the Channel Partners stage automations, with Add / Edit / On-Off / Delete.
  * Communication "edit" on Channel Partners (the Partnership Manager by default) sees it.
  */
 export function CpAutomationsPanel() {

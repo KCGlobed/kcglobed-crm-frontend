@@ -62,7 +62,7 @@ export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
     items: [
       { label: 'Users & Access', path: '/app/admin/users', module: 'users', icon: UserCog },
       { label: 'Teams', path: '/app/admin/teams', module: 'teams', icon: Users },
-      // also the Partnership Manager's (Channel Partners Communication "edit"): the Partner Automation / Bulk sends tabs
+      // also the Partnership Manager's (Channel Partners Communication "edit"): Automation / Bulk sends → Channel Partners
       { label: 'Communication', path: '/app/admin/messaging', module: 'communications', action: 'edit',
         or: { module: 'consultants.communication', action: 'edit' }, icon: MessageSquareText },
       { label: 'Round Robin', path: '/app/admin/round-robin', module: 'round_robin', icon: Shuffle },
