@@ -631,39 +631,53 @@ function CampaignsTab() {
   )
 }
 
-// each tab with the one line that says what it is for. `partners`: a Channel Partners tab (Communication phase 3) —
-// shown to Communication "edit" on Channel Partners; every other tab to Communication "edit" on the student leads
-const PAGE_TABS: { key: string; label: string; hint: string; superAdminOnly?: boolean; partners?: boolean }[] = [
+type Audience = 'students' | 'partners'
+
+// each tab with the one line that says what it is for. `split`: Automation and Bulk sends hold a Student Leads part and
+// a Channel Partners part (Communication phase 3), picked with ?for=partners — the student part for Communication
+// "edit" on the student leads, the partner part for Communication "edit" on Channel Partners. The other tabs are the
+// student side's only.
+const PAGE_TABS: { key: string; label: string; hint: string; partnersHint?: string; superAdminOnly?: boolean; split?: boolean }[] = [
   { key: 'templates', label: 'Templates', hint: 'The SMS, email and WhatsApp messages you can send to leads.' },
-  { key: 'automations', label: 'Automation', hint: 'Messages that go out on their own, and the alerts your team gets.' },
-  { key: 'cp-automations', label: 'Partner Automation', partners: true,
-    hint: 'Channel Partners: a template that goes out on its own when a partner lead reaches a stage — straight away or later. Partner leads only, never the student leads.' },
+  { key: 'automations', label: 'Automation', split: true, hint: 'Messages that go out on their own, and the alerts your team gets.',
+    partnersHint: 'Channel Partners: a template that goes out on its own when a partner lead reaches a stage — straight away or later. Partner leads only, never the student leads.' },
   { key: 'notifications', label: 'Notifications', hint: 'Every alert and email the CRM sends — to your team, to new accounts and to leads — with its channels, wording and on/off switch.' },
-  { key: 'campaigns', label: 'Bulk sends', hint: 'Messages sent to many leads at once, with how each one went.' },
-  { key: 'cp-campaigns', label: 'Partner Bulk sends', partners: true,
-    hint: 'Channel Partners: messages sent to many partner leads at once (started from Partner Leads: tick leads → Send message), with how each one went.' },
+  { key: 'campaigns', label: 'Bulk sends', split: true, hint: 'Messages sent to many leads at once, with how each one went.',
+    partnersHint: 'Channel Partners: messages sent to many partner leads at once (started from Partner Leads: tick leads → Send message), with how each one went.' },
   { key: 'texts', label: 'Texts', hint: 'Saved values — a link, a date, a venue — to fill in template variables.' },
   // the dialer (Smartflo) set-up: Super Admin only
   { key: 'calling', label: 'Calling', hint: 'The dialer: counsellors as agents, inbound number routing, webhooks and the call log.', superAdminOnly: true },
 ]
+// the separate Partner tabs this page had before: an old link opens the same part
+const OLD_PARTNER_TABS: Record<string, string> = { 'cp-automations': 'automations', 'cp-campaigns': 'campaigns' }
+const AUDIENCES: { key: Audience; label: string }[] = [
+  { key: 'students', label: 'Student Leads' },
+  { key: 'partners', label: 'Channel Partners' },
+]
 
 /**
- * Admin: SMS / email / WhatsApp templates, automations, bulk-send reports and the dialer set-up (Go-live §8, GL-39),
- * and the Channel Partners bulk sends and automations. A Partnership Manager (Channel Partners only) sees just the
- * two Partner tabs; a student-side admin without Channel Partners access, everything else as before.
+ * Admin: SMS / email / WhatsApp templates, automations, bulk-send reports and the dialer set-up (Go-live §8, GL-39).
+ * Automation and Bulk sends each have a Student Leads and a Channel Partners part. A Partnership Manager (Channel
+ * Partners only) sees just Automation and Bulk sends, with the partner part; a student-side admin without Channel
+ * Partners access, everything as before (no Student / Partner switch).
  */
 export default function MessagingPage() {
   const user = useCurrentUser()
   const students = can(user, 'communications', 'edit')
   const partners = can(user, 'consultants.communication', 'edit')
   const tabs = PAGE_TABS.filter(
-    (t) => (t.partners ? partners : students) && (!t.superAdminOnly || user?.isSuperAdmin)
+    (t) => (students || (t.split && partners)) && (!t.superAdminOnly || user?.isSuperAdmin)
   )
-  // the open tab lives in the URL (?tab=automations), so a refresh or a shared link opens the same tab
+  // the open tab (and part) live in the URL (?tab=automations&for=partners): a refresh or a shared link opens the same
   const [params, setParams] = useSearchParams()
   const first = tabs[0]?.key ?? 'templates'
-  const tab = tabs.find((t) => t.key === params.get('tab'))?.key ?? first
+  const asked = params.get('tab') ?? ''
+  const tab = tabs.find((t) => t.key === (OLD_PARTNER_TABS[asked] ?? asked))?.key ?? first
+  const current = tabs.find((t) => t.key === tab)
+  const wantsPartners = params.get('for') === 'partners' || asked in OLD_PARTNER_TABS
+  const audience: Audience = current?.split && partners && (wantsPartners || !students) ? 'partners' : 'students'
   const setTab = (key: string) => setParams(key === first ? {} : { tab: key }, { replace: true })
+  const setAudience = (a: Audience) => setParams(a === 'partners' ? { tab, for: 'partners' } : tab === first ? {} : { tab }, { replace: true })
   return (
     <>
       <PageHeader
@@ -672,15 +686,34 @@ export default function MessagingPage() {
       />
       {can(user, 'communications', 'view') && <CreditsStrip />}
       <Tabs tabs={tabs.map(({ key, label }) => ({ key, label }))} active={tab} onChange={setTab} />
-      <p className="mt-3 text-xs text-slate-500">{tabs.find((t) => t.key === tab)?.hint}</p>
+      {current?.split && students && partners && (
+        <div role="tablist" aria-label="Leads" className="mt-3 inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5" data-testid="comm-audience">
+          {AUDIENCES.map((a) => (
+            <button
+              key={a.key}
+              type="button"
+              role="tab"
+              aria-selected={audience === a.key}
+              data-testid={`comm-for-${a.key}`}
+              onClick={() => setAudience(a.key)}
+              className={
+                audience === a.key
+                  ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-brand-700 shadow-sm'
+                  : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-500 hover:text-slate-700'
+              }
+            >
+              {a.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="mt-3 text-xs text-slate-500">{audience === 'partners' ? current?.partnersHint : current?.hint}</p>
       <div className="mt-3">
         {tab === 'templates' ? (
           <TemplatesTab />
         ) : tab === 'automations' ? (
-          <AutomationsTab />
-        ) : tab === 'cp-automations' ? (
-          <CpAutomationsPanel />
-        ) : tab === 'cp-campaigns' ? (
+          audience === 'partners' ? <CpAutomationsPanel /> : <AutomationsTab />
+        ) : tab === 'campaigns' && audience === 'partners' ? (
           <CpBulkSendsPanel />
         ) : tab === 'notifications' ? (
           <NotificationsTab />

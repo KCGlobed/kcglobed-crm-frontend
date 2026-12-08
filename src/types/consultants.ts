@@ -1,6 +1,6 @@
 /** Channel Partners (backend apps.consultants, /api/v1/consultants): consultant leads, apart from the student leads. */
 
-import type { MessageTemplate, SavedText } from './models'
+import type { CallProofFile, MessageTemplate, SavedText } from './models'
 
 export type CpStageType = 'open' | 'won' | 'closed'
 export type CpFollowUpView = 'today' | 'overdue' | 'upcoming' | 'completed'
@@ -116,6 +116,10 @@ export interface CpCall {
   calledBy: CpPerson | null
   stage: string | null
   subStage: string | null
+  /** Log Call → "Call made": the duration entered and its proofs (calls logged before have none) */
+  durationSeconds?: number | null
+  screenshot?: CallProofFile | null
+  recording?: CallProofFile | null
 }
 
 export interface CpLeadDetail extends CpLead {
@@ -164,6 +168,11 @@ export interface CpLogBody {
   nextFollowUpAt?: string | null
   followUpType?: string
   followUpNotes?: string
+  /** "Call made": the duration (required, 0 = did not connect), the screenshot (required) and the recording (optional),
+   *  uploaded first */
+  durationSeconds?: number
+  screenshotIds?: string[]
+  recordingId?: string | null
 }
 
 export interface CpFollowUp {
