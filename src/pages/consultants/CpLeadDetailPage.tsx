@@ -19,6 +19,7 @@ import {
   MessageSquare,
   MessageSquareText,
   Milestone,
+  NotebookPen,
   Pencil,
   Phone,
   PhoneCall,
@@ -42,6 +43,7 @@ import {
   useCpLeadFollowUpsQuery,
   useCpLeadQuery,
   useCpMessagesQuery,
+  useCpCancelScheduledMutation,
   useCpMetaQuery,
   useCpNotesQuery,
   useCpTimelineQuery,
@@ -58,11 +60,14 @@ import { ConfirmDialog, EmptyState, ErrorState, Skeleton } from '../../component
 import { Breadcrumbs } from '../../components/ui/misc'
 import { authorizedDownload, useAuthorizedObjectUrl } from '../../lib/download'
 import { cn, formatDateTime, initials, parseApiError, timeAgo } from '../../lib/utils'
-import type { CpDocument, CpFollowUp, CpLeadDetail, CpMeta } from '../../types/consultants'
+import type { CpCall, CpDocument, CpFollowUp, CpLeadDetail, CpMeta } from '../../types/consultants'
+import { formatHms } from '../../lib/durations'
+import { CallProofPreview, ReuploadCallProofs } from '../leads/CallProofDialogs'
 import { CpStageBadge } from './CpStageBadge'
 import { CP_LEADS_PATH, isoToLocalInput, localInputToIso } from './cpShared'
 import CpLogDrawer from './CpLogDrawer'
 import { CpSendMessageModal, type CpChannel } from './CpSendMessageModal'
+import { CpWhatsAppChat } from './CpWhatsAppChat'
 import CpLeadFormDrawer from './CpLeadFormDrawer'
 import CpAssignModal from './CpAssignModal'
 
@@ -152,9 +157,21 @@ function ListSkeleton({ rows = 3, className = 'h-14' }: { rows?: number; classNa
 
 // ---------------------------------------------------------------- Overview
 
+/** A consultant call in the shape the student call-proof dialogs take (they are shared, with section="consultants"). */
+const asProofCall = (c: CpCall) => ({
+  _id: c._id, durationSeconds: c.durationSeconds ?? null, stage: c.stage, subStage: c.subStage,
+  screenshot: c.screenshot ?? null, recording: c.recording ?? null, createdAt: c.calledAt,
+})
+
 function OverviewTab({ lead, meta }: { lead: CpLeadDetail; meta?: CpMeta }) {
+  const user = useCurrentUser()
   const colorOf = (name: string | null) => meta?.stages.find((s) => s.name === name)?.color ?? null
   const place = [lead.city, lead.state].filter(Boolean).join(', ')
+  const [preview, setPreview] = useState<CpCall | null>(null)
+  const [reupload, setReupload] = useState<CpCall | null>(null)
+  // whoever logged the call re-uploads its files, and an admin-like user (Super Admin, All scope) those of any call
+  const canReupload = (c: CpCall) =>
+    can(user, 'consultants.leads', 'edit') && (!!user?.isSuperAdmin || user?.dataScope === 'all' || c.calledBy?._id === user?._id)
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Panel title="Partner Profile">
@@ -202,14 +219,60 @@ function OverviewTab({ lead, meta }: { lead: CpLeadDetail; meta?: CpMeta }) {
                     {c.subStage && <span className="font-normal opacity-90">· {c.subStage}</span>}
                   </CpStageBadge>
                 )}
+                {c.durationSeconds != null && (
+                  <span className="font-mono font-normal tabular-nums text-slate-500" title="Call duration">{formatHms(c.durationSeconds)}</span>
+                )}
               </p>
               {c.remark && <p className="mt-1 whitespace-pre-wrap text-slate-700">{c.remark}</p>}
               <p className="mt-0.5 text-slate-400">
                 {c.calledBy?.name ?? 'System'} · {formatDateTime(c.calledAt)}
               </p>
+              {(c.screenshot || c.recording || canReupload(c)) && (
+                <div className="mt-1 flex flex-wrap items-center gap-1">
+                  {(c.screenshot || c.recording) && (
+                    <>
+                      <span className="mr-1 text-[11px] text-slate-400">
+                        {[c.screenshot ? 'screenshot' : null, c.recording ? 'recording' : null].filter(Boolean).join(' · ')}
+                      </span>
+                      <Button variant="ghost" size="sm" className="h-7 px-2 text-brand-700" onClick={() => setPreview(c)} data-testid="cp-preview-call-files">
+                        <Eye className="h-3.5 w-3.5" /> Preview
+                      </Button>
+                    </>
+                  )}
+                  {canReupload(c) && (
+                    <Button variant="ghost" size="sm" className="h-7 px-2 text-slate-600" onClick={() => setReupload(c)} data-testid="cp-reupload-call-files">
+                      <Upload className="h-3.5 w-3.5" /> Re-upload
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </div>
+        {preview && (
+          <CallProofPreview
+            section="consultants"
+            call={asProofCall(preview)}
+            title={`Call by ${preview.calledBy?.name ?? 'the partnership team'}`}
+            description={`${lead.name} · ${lead.leadNo} · ${formatDateTime(preview.calledAt)}`}
+            actions={
+              canReupload(preview) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setReupload(preview)
+                    setPreview(null)
+                  }}
+                >
+                  <Upload className="h-3.5 w-3.5" /> Re-upload
+                </Button>
+              )
+            }
+            onClose={() => setPreview(null)}
+          />
+        )}
+        {reupload && <ReuploadCallProofs section="consultants" call={asProofCall(reupload)} leadId={lead._id} onClose={() => setReupload(null)} />}
         {lead.callCount > lead.recentCalls.length && (
           <p className="mt-2 text-[11px] text-slate-400">
             Showing the latest {lead.recentCalls.length} of {lead.callCount} calls — every call is on the Timeline.
@@ -364,7 +427,8 @@ function FollowUpActionModal({ action, leadId, onClose }: { action: FollowUpActi
   )
 }
 
-function AddFollowUpForm({ lead, meta }: { lead: CpLeadDetail; meta?: CpMeta }) {
+/** Add a follow-up: the Follow-ups tab's panel, or (`bare`) the header's Add Follow-up popup, which `onDone` closes. */
+function AddFollowUpForm({ lead, meta, bare, onDone }: { lead: CpLeadDetail; meta?: CpMeta; bare?: boolean; onDone?: () => void }) {
   const [create, { isLoading }] = useCpCreateFollowUpMutation()
   const types = meta?.followUpTypes ?? []
   const [type, setType] = useState('')
@@ -386,6 +450,7 @@ function AddFollowUpForm({ lead, meta }: { lead: CpLeadDetail; meta?: CpMeta }) 
       setDueAt('')
       setNotes('')
       setErrors({})
+      onDone?.()
     } catch (err) {
       const parsed = parseApiError(err)
       // the backend names a wrong assignee 'owner'
@@ -394,8 +459,7 @@ function AddFollowUpForm({ lead, meta }: { lead: CpLeadDetail; meta?: CpMeta }) 
     }
   }
 
-  return (
-    <Panel title="Add follow-up">
+  const form = (
       <div className="space-y-3" data-testid="cp-fu-add">
         <FormField label="Type" error={errors.type}>
           <Select value={pickedType} onChange={(e) => setType(e.target.value)} data-testid="cp-fu-add-type">
@@ -439,8 +503,8 @@ function AddFollowUpForm({ lead, meta }: { lead: CpLeadDetail; meta?: CpMeta }) 
           <CalendarPlus className="h-3.5 w-3.5" /> Add follow-up
         </Button>
       </div>
-    </Panel>
   )
+  return bare ? form : <Panel title="Add follow-up">{form}</Panel>
 }
 
 function FollowUpsTab({ lead, meta }: { lead: CpLeadDetail; meta?: CpMeta }) {
@@ -534,6 +598,53 @@ function FollowUpsTab({ lead, meta }: { lead: CpLeadDetail; meta?: CpMeta }) {
 // ---------------------------------------------------------------- Notes
 
 const NOTE_MAX = 5000
+
+/** The header's Add Note: the Notes tab's box in a popup. */
+function AddNoteModal({ leadId, title, onClose }: { leadId: string; title: string; onClose: () => void }) {
+  const [body, setBody] = useState('')
+  const [addNote, { isLoading: saving }] = useCpAddNoteMutation()
+  const onSubmit = async () => {
+    if (!body.trim()) return
+    try {
+      await addNote({ id: leadId, body: body.trim() }).unwrap()
+      toast.success('Note added')
+      onClose()
+    } catch (err) {
+      toast.error(parseApiError(err).message) // the text stays in the box so the user can retry
+    }
+  }
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Add Note"
+      description={title}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={onSubmit} loading={saving} disabled={!body.trim()} data-testid="cp-note-modal-save">
+            Save Note
+          </Button>
+        </>
+      }
+    >
+      <Textarea
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        placeholder="What happened with this partner?"
+        rows={6}
+        maxLength={NOTE_MAX}
+        autoFocus
+        data-testid="cp-note-modal-input"
+      />
+      <p className="mt-1 text-right text-[11px] text-slate-400">
+        {body.length} / {NOTE_MAX.toLocaleString()}
+      </p>
+    </Modal>
+  )
+}
 
 function NotesTab({ leadId, canEdit }: { leadId: string; canEdit: boolean }) {
   const [body, setBody] = useState('')
@@ -855,31 +966,80 @@ function DocumentsTab({ leadId, canEdit }: { leadId: string; canEdit: boolean })
 const CHANNEL_ICONS = { sms: MessageSquareText, email: Mail, whatsapp: MessageCircle } as const
 const CHANNEL_NAMES = { sms: 'SMS', email: 'Email', whatsapp: 'WhatsApp' } as const
 
-/** Every SMS / email / WhatsApp sent to this consultant from its page, newest first, with where it stands now. */
-function CommunicationTab({ leadId }: { leadId: string }) {
-  const { data, isLoading, isError, error, refetch } = useCpMessagesQuery(leadId, { pollingInterval: 30_000 })
+/** The channels the consultant opted out of (STOP, the email's Unsubscribe link), in words. */
+const optedOutNames = (lead: CpLeadDetail) =>
+  (['sms', 'email', 'whatsapp'] as const).filter((c) => lead.optedOut?.[c]).map((c) => CHANNEL_NAMES[c])
+
+/**
+ * Every SMS / email / WhatsApp sent to this consultant from its page and every WhatsApp reply they sent, newest
+ * first, with where it stands now.
+ */
+function CommunicationTab({ lead, canSend }: { lead: CpLeadDetail; canSend: boolean }) {
+  const { data, isLoading, isError, error, refetch } = useCpMessagesQuery(lead._id, { pollingInterval: 30_000 })
+  const [cancelScheduled, { isLoading: cancelling }] = useCpCancelScheduledMutation()
+  const optedOut = optedOutNames(lead)
+  const onCancel = async (messageId: string) => {
+    try {
+      await cancelScheduled({ id: lead._id, messageId }).unwrap()
+      toast.success('Scheduled message cancelled')
+    } catch (err) {
+      toast.error(parseApiError(err).message)
+    }
+  }
+  const banner = optedOut.length > 0 && (
+    <p className="mb-2 flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="cp-opted-out">
+      <TriangleAlert className="h-3.5 w-3.5" /> Opted out of {optedOut.join(', ')}: only a transactional message can be sent there.
+    </p>
+  )
   if (isLoading) return <ListSkeleton />
   if (isError) return <ErrorState message={parseApiError(error).message} onRetry={refetch} error={error} />
-  if (!data?.data.length) return <EmptyState title="No Messages Yet" />
+  if (!data?.data.length)
+    return (
+      <>
+        {banner}
+        <EmptyState title="No Messages Yet" />
+      </>
+    )
   return (
-    <ul className="space-y-2" data-testid="cp-messages">
+    <>
+      {banner}
+      <ul className="space-y-2" data-testid="cp-messages">
       {data.data.map((m) => {
         const Icon = CHANNEL_ICONS[m.channel] ?? Mail
         const failed = ['failed', 'undelivered', 'bounced'].includes(m.status)
+        const reply = m.direction === 'in'
         return (
-          <li key={m._id} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm" data-channel={m.channel}>
+          <li key={m._id} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm" data-channel={m.channel} data-direction={m.direction ?? 'out'}>
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+              <span
+                className={cn(
+                  'flex h-7 w-7 items-center justify-center rounded-full',
+                  reply ? 'bg-emerald-50 text-emerald-600' : 'bg-indigo-50 text-indigo-600'
+                )}
+              >
                 <Icon className="h-3.5 w-3.5" />
               </span>
               <span className="font-medium text-slate-800">{CHANNEL_NAMES[m.channel]}</span>
-              <span className="text-slate-500">· {m.template ?? 'custom message'}</span>
-              <StatusBadge status={m.readAt ? 'read' : m.status} />
+              <span className="text-slate-500">· {reply ? 'Reply from the partner' : m.template ?? 'custom message'}</span>
+              {!reply && <StatusBadge status={m.readAt ? 'read' : m.status} />}
               <span className="ml-auto text-xs text-slate-500">
                 {m.sentBy ?? 'System'} · {formatDateTime(m.sentAt ?? m.createdAt)}
               </span>
             </div>
-            <p className="mt-1.5 text-xs text-slate-500">To {m.to}</p>
+            {m.status === 'scheduled' && m.scheduledAt && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-amber-800" data-testid="cp-message-scheduled">
+                <span>Goes out {formatDateTime(m.scheduledAt)}</span>
+                {canSend && (
+                  <Button variant="ghost" size="sm" className="h-6 px-2 text-red-600" loading={cancelling} onClick={() => onCancel(m._id)}>
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            )}
+            {(m.status === 'cancelled' || m.status === 'skipped') && m.error && (
+              <p className="mt-1 text-xs text-slate-500">{m.error}</p>
+            )}
+            <p className="mt-1.5 text-xs text-slate-500">{reply ? `From ${m.to}` : `To ${m.to}`}</p>
             {m.channel === 'email' ? (
               <p className="mt-1 text-sm font-medium text-slate-700">{m.subject}</p>
             ) : (
@@ -894,7 +1054,8 @@ function CommunicationTab({ leadId }: { leadId: string }) {
           </li>
         )
       })}
-    </ul>
+      </ul>
+    </>
   )
 }
 
@@ -937,7 +1098,7 @@ function HistoryTab({ leadId }: { leadId: string }) {
 
 // ---------------------------------------------------------------- page
 
-type ModalKind = 'call' | 'update' | 'edit' | 'assign' | 'delete' | CpChannel
+type ModalKind = 'call' | 'update' | 'edit' | 'assign' | 'delete' | 'followup' | 'note' | CpChannel
 
 /** A Channel Partners lead: header with the stage and actions, then Overview / Timeline / Follow-ups / Notes / Documents / History. */
 export default function CpLeadDetailPage() {
@@ -959,6 +1120,8 @@ export default function CpLeadDetailPage() {
   const canReassign = can(user, 'consultants.leads', 'reassign')
   const canViewMessages = can(user, 'consultants.communication', 'view')
   const canSend = can(user, 'consultants.communication', 'create')
+  // as the Follow-ups tab's form: a follow-up only for a lead in an Open stage
+  const canAddFollowUp = can(user, 'consultants.follow_ups', 'create') && lead?.status === 'open'
   const openFollowUps = followUpsRes?.data.filter((f) => f.status === 'open').length
 
   const tabs = [
@@ -967,7 +1130,12 @@ export default function CpLeadDetailPage() {
     ...(canViewFollowUps ? [{ key: 'followups', label: 'Follow-ups', count: openFollowUps }] : []),
     { key: 'notes', label: 'Notes' },
     { key: 'documents', label: 'Documents' },
-    ...(canViewMessages ? [{ key: 'communication', label: 'Communication' }] : []),
+    ...(canViewMessages
+      ? [
+          { key: 'communication', label: 'Communication' },
+          { key: 'whatsapp', label: 'WhatsApp Chat' },
+        ]
+      : []),
     { key: 'history', label: 'History' },
   ]
   const requested = searchParams.get('tab') ?? 'overview'
@@ -1021,7 +1189,7 @@ export default function CpLeadDetailPage() {
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex min-w-0 items-center gap-3">
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-100 text-base font-bold text-brand-700">
                   {initials(lead.firmName || lead.name)}
@@ -1055,50 +1223,79 @@ export default function CpLeadDetailPage() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2" data-testid="cp-lead-actions">
-                {canEdit && !lead.locked && (
-                  <>
-                    <Button size="sm" onClick={() => setModal('call')} data-testid="cp-log-call">
-                      <PhoneCall className="h-3.5 w-3.5" /> Log Call
+            </div>
+
+            {/* as on a student lead: line one — the lead's work on the left, assignment / edit / delete at the right
+                corner; line two — messaging */}
+            <div className="mt-3 space-y-2 border-t border-slate-100 pt-3" data-testid="cp-lead-actions">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2" data-testid="cp-lead-primary-actions">
+                  {canEdit && !lead.locked && (
+                    <>
+                      <Button size="sm" onClick={() => setModal('call')} data-testid="cp-log-call">
+                        <PhoneCall className="h-3.5 w-3.5" /> Log Call
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => setModal('update')} data-testid="cp-update-stage">
+                        <Milestone className="h-3.5 w-3.5" /> Update stage
+                      </Button>
+                    </>
+                  )}
+                  {canAddFollowUp && (
+                    <Button variant="outline" size="sm" onClick={() => setModal('followup')} data-testid="cp-add-follow-up">
+                      <CalendarPlus className="h-3.5 w-3.5" /> Add Follow-up
                     </Button>
-                    <Button variant="outline" size="sm" onClick={() => setModal('update')} data-testid="cp-update-stage">
-                      <Milestone className="h-3.5 w-3.5" /> Update stage
+                  )}
+                  {canEdit && (
+                    <Button variant="outline" size="sm" onClick={() => setModal('note')} data-testid="cp-add-note">
+                      <NotebookPen className="h-3.5 w-3.5" /> Add Note
                     </Button>
-                  </>
-                )}
-                {canEdit && (
-                  <Button variant="outline" size="sm" onClick={() => setModal('edit')} data-testid="cp-edit-lead">
-                    <Pencil className="h-3.5 w-3.5" /> Edit details
-                  </Button>
-                )}
-                {canSend &&
-                  (['sms', 'email', 'whatsapp'] as const).map((c) => {
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 sm:ml-auto" data-testid="cp-lead-admin-actions">
+                  {canReassign && (
+                    <Button variant="outline" size="sm" onClick={() => setModal('assign')} data-testid="cp-assign-lead">
+                      <UserPlus className="h-3.5 w-3.5" /> {lead.owner ? 'Reassign' : 'Assign'}
+                    </Button>
+                  )}
+                  {canEdit && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setModal('edit')}
+                      title="Edit details"
+                      aria-label="Edit details"
+                      data-testid="cp-edit-lead"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                  {canDelete && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-red-600"
+                      onClick={() => setModal('delete')}
+                      title="Delete lead"
+                      aria-label="Delete lead"
+                      data-testid="cp-delete-lead"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {canSend && (
+                <div className="flex flex-wrap items-center gap-2" data-testid="cp-lead-messaging-actions">
+                  {(['sms', 'email', 'whatsapp'] as const).map((c) => {
                     const Icon = CHANNEL_ICONS[c]
                     return (
                       <Button key={c} variant="outline" size="sm" onClick={() => setModal(c)} data-testid={`cp-send-${c}`}>
-                        <Icon className="h-3.5 w-3.5" /> {CHANNEL_NAMES[c]}
+                        <Icon className="h-3.5 w-3.5" /> Send {CHANNEL_NAMES[c]}
                       </Button>
                     )
                   })}
-                {canReassign && (
-                  <Button variant="outline" size="sm" onClick={() => setModal('assign')} data-testid="cp-assign-lead">
-                    <UserPlus className="h-3.5 w-3.5" /> {lead.owner ? 'Reassign' : 'Assign'}
-                  </Button>
-                )}
-                {canDelete && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-red-600"
-                    onClick={() => setModal('delete')}
-                    title="Delete lead"
-                    aria-label="Delete lead"
-                    data-testid="cp-delete-lead"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                )}
-              </div>
+                </div>
+              )}
             </div>
 
             {(lead.locked || lead.studentDuplicate) && (
@@ -1172,7 +1369,9 @@ export default function CpLeadDetailPage() {
         ) : tab === 'documents' ? (
           <DocumentsTab leadId={lead._id} canEdit={canEdit} />
         ) : tab === 'communication' ? (
-          <CommunicationTab leadId={lead._id} />
+          <CommunicationTab lead={lead} canSend={canSend} />
+        ) : tab === 'whatsapp' ? (
+          <CpWhatsAppChat lead={lead} canSend={canSend} />
         ) : tab === 'history' ? (
           <HistoryTab leadId={lead._id} />
         ) : (
@@ -1183,6 +1382,12 @@ export default function CpLeadDetailPage() {
       {lead && (modal === 'call' || modal === 'update') && <CpLogDrawer open onClose={close} lead={lead} withCall={modal === 'call'} />}
       {lead && modal === 'edit' && <CpLeadFormDrawer open onClose={close} lead={lead} />}
       {lead && modal === 'assign' && <CpAssignModal lead={lead} onClose={close} />}
+      {lead && modal === 'followup' && (
+        <Modal open onClose={close} title="Add Follow-up" description={`${lead.name} · ${lead.leadNo}`}>
+          <AddFollowUpForm lead={lead} meta={meta} bare onDone={close} />
+        </Modal>
+      )}
+      {lead && modal === 'note' && <AddNoteModal leadId={lead._id} title={`${lead.name} · ${lead.leadNo}`} onClose={close} />}
       {lead && (modal === 'sms' || modal === 'email' || modal === 'whatsapp') && (
         <CpSendMessageModal lead={lead} channel={modal} onClose={close} />
       )}

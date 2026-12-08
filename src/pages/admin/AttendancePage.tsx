@@ -21,6 +21,7 @@ import type { AttendanceRow, BreakEntry } from '../../types/models'
 import { CallProofsTab } from './attendance/CallProofsTab'
 import { CALL_KIND_OPTIONS } from './attendance/callKinds'
 import { DialerRunsTab } from './attendance/DialerRunsTab'
+import { BlockedCallsTab } from './attendance/BlockedCallsTab'
 
 /**
  * Attendance (Super Admin): per employee per IST day, punched-in hours from Punch In / Out (sign-in hours on the
@@ -28,8 +29,8 @@ import { DialerRunsTab } from './attendance/DialerRunsTab'
  * talk time from the logged calls and break-wise time from Punch Break. The tabs are views of the same
  * rows (the spec's tables 4.1, 4.2, 4.3 and the consolidated report); Break Entries lists every break.
  */
-type Tab = 'consolidated' | 'login' | 'talk' | 'breaks' | 'entries' | 'calls' | 'dialer'
-type ReportTab = Exclude<Tab, 'entries' | 'calls' | 'dialer'>
+type Tab = 'consolidated' | 'login' | 'talk' | 'breaks' | 'entries' | 'calls' | 'dialer' | 'blocked'
+type ReportTab = Exclude<Tab, 'entries' | 'calls' | 'dialer' | 'blocked'>
 const TABS: { key: Tab; label: string }[] = [
   { key: 'consolidated', label: 'Consolidated' },
   { key: 'login', label: 'Punch Hours' },
@@ -38,6 +39,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'entries', label: 'Break Entries' },
   { key: 'calls', label: 'Call Proofs' },
   { key: 'dialer', label: 'Auto Dialer' },
+  { key: 'blocked', label: 'Blocked Calls' },
 ]
 const DESCRIPTIONS: Record<Tab, string> = {
   consolidated: 'Punch in and out, talk time and break-wise time for every employee, one row per working day (IST).',
@@ -46,6 +48,7 @@ const DESCRIPTIONS: Record<Tab, string> = {
   breaks: 'Completed break time by type. Pause Break (campus visit, training, call calibration) is listed on its own and is not part of the total. A break still running is shown on its own; one left open past its day is counted as incomplete.',
   entries: 'Every break punched, with its start, end and duration, for auditing.',
   calls: 'Every logged call with the duration the counsellor entered, its call screenshot and recording. Preview to compare the duration with the screenshot.',
+  blocked: 'Numbers blocked (DND): which counsellor blocked which number, when, at which lead stage and the note saying why. A blocked number\'s incoming calls are cut and no call or message goes to it. Shown by the date it was blocked.',
   dialer: 'Progressive dialer runs: who is dialing now, when each run started and how long it ran, how many leads were called and connected, and the talk time. View a run for each lead with its calls and recordings.',
 }
 const FILTER_KEYS = ['tab', 'date_from', 'date_to', 'user', 'search', 'type', 'status', 'kind']
@@ -100,7 +103,8 @@ export default function AttendancePage() {
   const entriesTab = tab === 'entries'
   const callsTab = tab === 'calls'
   const dialerTab = tab === 'dialer'
-  const report = useAttendanceReportQuery(filters, { skip: entriesTab || callsTab || dialerTab })
+  const blockedTab = tab === 'blocked'
+  const report = useAttendanceReportQuery(filters, { skip: entriesTab || callsTab || dialerTab || blockedTab })
   const entries = useBreakEntriesQuery({ ...filters, type: query.type, status: query.status }, { skip: !entriesTab })
   const { data: people } = useUserOptionsQuery()
   const now = useNow(1000)
@@ -267,7 +271,7 @@ export default function AttendancePage() {
         title="Attendance"
         description={DESCRIPTIONS[tab]}
         actions={
-          canExport && !entriesTab && !callsTab && !dialerTab ? (
+          canExport && !entriesTab && !callsTab && !dialerTab && !blockedTab ? (
             <Button variant="outline" size="sm" onClick={exportCsv}>
               <Download className="h-3.5 w-3.5" /> Export CSV
             </Button>
@@ -286,7 +290,7 @@ export default function AttendancePage() {
           ) : undefined
         }
       >
-        <SearchInput className="w-full sm:w-56" value={query.search ?? ''} onSearch={(v) => setParam('search', v)} placeholder={callsTab ? 'Employee or lead…' : 'Employee name…'} />
+        <SearchInput className="w-full sm:w-56" value={query.search ?? ''} onSearch={(v) => setParam('search', v)} placeholder={callsTab ? 'Employee or lead…' : blockedTab ? 'Counsellor, lead or number…' : 'Employee name…'} />
         <Select className="!w-auto" value={(query.user as string) ?? ''} onChange={(e) => setParam('user', e.target.value)}>
           <option value="">All employees</option>
           {employees.map((p) => (
@@ -312,6 +316,13 @@ export default function AttendancePage() {
             ))}
           </Select>
         )}
+        {blockedTab && (
+          <Select className="!w-auto" value={(query.status as string) ?? ''} onChange={(e) => setParam('status', e.target.value)}>
+            <option value="">Blocked and unblocked</option>
+            <option value="active">Blocked now</option>
+            <option value="unblocked">Unblocked</option>
+          </Select>
+        )}
         {entriesTab && (
           <>
             <Select className="!w-auto" value={(query.type as string) ?? ''} onChange={(e) => setParam('type', e.target.value)}>
@@ -331,7 +342,9 @@ export default function AttendancePage() {
           </>
         )}
       </FilterBar>
-      {dialerTab ? (
+      {blockedTab ? (
+        <BlockedCallsTab filters={{ ...filters, status: query.status }} setParam={setParam} />
+      ) : dialerTab ? (
         <DialerRunsTab filters={filters} setParam={setParam} />
       ) : callsTab ? (
         <CallProofsTab filters={{ ...filters, kind: query.kind }} setParam={setParam} />

@@ -8,7 +8,10 @@ import { Switch } from '../../../components/ui/fields'
 import { cn, parseApiError } from '../../../lib/utils'
 import { useDeleteStaffAlertMutation, useTestStaffAlertMutation, useUpdateStaffAlertMutation } from '../../../services/messagingApi'
 import type { StaffAlertRow, StaffAlertsResponse } from '../../../types/models'
-import { alertKey, capabilitiesOf, describeTest, errorChannel, groupRows, kindOf, refusalMessage, rowToBody, type ChannelTab } from './notifications'
+import {
+  alertKey, capabilitiesOf, describeTest, errorChannel, groupRows, kindOf, refusalMessage, rowToBody, smsDetailsMissing, smsNeeds,
+  type ChannelTab,
+} from './notifications'
 import type { DrawerPrefill } from './StaffAlertDrawer'
 
 type ToggleField = 'isActive' | 'pushEnabled' | 'emailEnabled' | 'smsEnabled'
@@ -37,7 +40,7 @@ export function StaffAlertsTable({ rows, groups, options, editable, onEdit, onAd
   const [busy, setBusy] = useState<string | null>(null)
   const [testing, setTesting] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<StaffAlertRow | null>(null)
-  const dlt = options.smsProvider === 'webinfosys'
+  const needs = smsNeeds(options)
 
   const toggle = async (row: StaffAlertRow, field: ToggleField) => {
     const key = alertKey(row)
@@ -134,8 +137,8 @@ export function StaffAlertsTable({ rows, groups, options, editable, onEdit, onAd
                   const caps = capabilitiesOf(row)
                   const key = alertKey(row)
                   const custom = kindOf(row) === 'custom'
-                  const smsHint = dlt && !(row.smsSenderId && row.smsDltTemplateId)
-                    ? 'Needs the DLT sender and template id — switching on opens the editor'
+                  const smsHint = smsDetailsMissing(needs, row)
+                    ? `Needs the DLT sender${needs.template ? ' and template' : ''} id — switching on opens the editor`
                     : 'Also sent as an SMS to their mobile'
                   return (
                     <tr key={key} className={cn(!row.isActive && 'bg-slate-50/60')}>

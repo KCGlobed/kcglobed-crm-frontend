@@ -15,6 +15,7 @@ import { PhoneIncomingCards } from './CrmPhone'
 import { usePhone } from './softphone'
 import { useLiveCalls } from './useLiveCalls'
 import { leadNavOptions } from './leadNav'
+import { BlockNumberButton } from './BlockNumber'
 
 const leadPath = (leadId: string) => `/app/leads/${leadId}`
 const LIVE_PHASES: CallPhase[] = ['dialing', 'ringing_agent', 'ringing_customer', 'connected']
@@ -141,13 +142,14 @@ export function CallPopover() {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            {!c.lead && (
-              <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-2 flex flex-wrap gap-2">
+              {!c.lead && (
                 <Button size="sm" variant="outline" onClick={() => setCreateFor(c)}>
                   <UserPlus className="h-3.5 w-3.5" /> Create lead
                 </Button>
-              </div>
-            )}
+              )}
+              <BlockNumberButton target={{ callId: c._id, label: c.lead?.name ?? c.customerNumber ?? undefined }} onBlocked={() => setHiddenIncoming((h) => [...h, c._id])} />
+            </div>
           </div>
         ))}
 

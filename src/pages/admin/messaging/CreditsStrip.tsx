@@ -11,7 +11,7 @@ import {
 
 /**
  * What each channel can still send, above every tab of the Communication page:
- * SMS — the credits Webinfosys reports; WhatsApp — the number's daily Meta tier (no prepaid credits, Meta bills the
+ * SMS — the credits the SMS gateway reports; WhatsApp — the number's daily Meta tier (no prepaid credits, Meta bills the
  * card on the business account); Email — Office 365's daily limit (rolling 24 h, no monthly cap).
  */
 
@@ -88,7 +88,7 @@ function Cards({ data }: { data: CreditsOverview }) {
         tone={sms.status}
         badge={<StatusBadge status={sms.status} low="Recharge needed" />}
         big={sms.credits == null ? 'N/A' : `${num(sms.credits)} credits`}
-        sub={sms.pools.length > 1 ? sms.pools.map((p) => `${p.label} ${num(p.credits)}`).join(' · ') : 'Webinfosys balance'}
+        sub={sms.pools.length > 1 ? sms.pools.map((p) => `${p.label} ${num(p.credits)}`).join(' · ') : `${sms.providerLabel ?? 'SMS gateway'} balance`}
         lines={[`Sent today: ${num(sms.sentToday)}`, `Sent this month: ${num(sms.sentMonth)}`]}
         note={sms.note}
         checkedAt={sms.checkedAt}

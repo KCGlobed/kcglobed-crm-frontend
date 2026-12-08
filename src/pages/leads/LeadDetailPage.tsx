@@ -5,6 +5,7 @@ import {
   CalendarPlus,
   Eye,
   Mail,
+  Ban,
   MessageCircle,
   MessageSquareText,
   Milestone,
@@ -56,6 +57,7 @@ import { FollowUpFormModal } from '../tasks/FollowUpFormModal'
 import { subStageOf } from '../../lib/stages'
 import { formatHms } from '../../lib/durations'
 import { CallButton } from '../../features/telephony/CallButton'
+import { BlockNumberButton, BlockedNumbersModal } from '../../features/telephony/BlockNumber'
 import { RecordingPlayer } from '../../features/telephony/RecordingPlayer'
 import { SettlingBadge } from '../../features/telephony/SettlingBadge'
 import { OPEN_DISPOSITION_EVENT, type OpenDispositionDetail } from '../../features/telephony/events'
@@ -423,6 +425,7 @@ export default function LeadDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   // ?tab=whatsapp (a WhatsApp reply notification) opens straight on that tab
   const [tab, setTab] = useState(() => searchParams.get('tab') || 'overview')
+  const [blockList, setBlockList] = useState(false)
   const [modal, setModal] = useState<'edit' | 'assign' | 'delete' | 'call' | 'update' | 'dialer' | 'stage' | 'followup' | 'note' | 'sms' | 'email' | 'whatsapp' | null>(null)
 
   const { data, isLoading, isError, error, refetch } = useGetLeadQuery(id, { skip: !id })
@@ -569,7 +572,7 @@ export default function LeadDetailPage() {
             <div className="mt-3 space-y-2 border-t border-slate-100 pt-3" data-testid="lead-actions">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="flex flex-wrap items-center gap-2" data-testid="lead-primary-actions">
-                  {canEdit && lead.mobile && <CallButton leadId={lead._id} mobile={lead.mobile} showWhenDisabled />}
+                  {canEdit && lead.mobile && <CallButton leadId={lead._id} mobile={lead.mobile} blocked={lead.blocked} showWhenDisabled />}
                   {canEdit && (
                     <Button size="sm" onClick={() => setModal('call')}>
                       <PhoneCall className="h-3.5 w-3.5" /> Log Call / Update
@@ -590,6 +593,17 @@ export default function LeadDetailPage() {
                   </Button>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 sm:ml-auto" data-testid="lead-admin-actions">
+                  {lead.blocked && user?.isSuperAdmin ? (
+                    <Button variant="outline" size="sm" className="border-red-200 text-red-700" onClick={() => setBlockList(true)} title="This number is blocked: no calls or messages. Open the block list to unblock it." data-testid="lead-blocked">
+                      <Ban className="h-3.5 w-3.5" /> Blocked (DND)
+                    </Button>
+                  ) : lead.blocked ? (
+                    <Badge tone="red" title="This number is blocked: no calls or messages. Only the Super Admin can unblock it." >
+                      <Ban className="mr-1 inline h-3 w-3" /> Blocked (DND)
+                    </Badge>
+                  ) : (
+                    lead.mobile && <BlockNumberButton target={{ leadId: lead._id, label: fullName(lead) }} variant="ghost" label="Block" />
+                  )}
                   {can(user, 'leads', 'reassign') && (
                     <Button variant="outline" size="sm" onClick={() => setModal('assign')}>
                       <UserPlus className="h-3.5 w-3.5" /> {lead.owner ? 'Reassign' : 'Assign'}
@@ -614,20 +628,20 @@ export default function LeadDetailPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={!hasUsableMobile(lead.mobile)}
-                      title={hasUsableMobile(lead.mobile) ? 'Send a DLT-approved SMS to this lead' : 'No valid mobile number'}
+                      disabled={!hasUsableMobile(lead.mobile) || !!lead.blocked}
+                      title={lead.blocked ? 'This number is blocked (DND)' : hasUsableMobile(lead.mobile) ? 'Send a DLT-approved SMS to this lead' : 'No valid mobile number'}
                       onClick={() => setModal('sms')}
                     >
                       <MessageSquareText className="h-3.5 w-3.5" /> Send SMS
                     </Button>
-                    <Button variant="outline" size="sm" onClick={() => setModal('email')}>
+                    <Button variant="outline" size="sm" disabled={!!lead.blocked} title={lead.blocked ? 'This number is blocked (DND)' : undefined} onClick={() => setModal('email')}>
                       <Mail className="h-3.5 w-3.5" /> Send Email
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={!hasUsableMobile(lead.mobile)}
-                      title={hasUsableMobile(lead.mobile) ? 'Send an approved WhatsApp template to this lead' : 'No valid mobile number'}
+                      disabled={!hasUsableMobile(lead.mobile) || !!lead.blocked}
+                      title={lead.blocked ? 'This number is blocked (DND)' : hasUsableMobile(lead.mobile) ? 'Send an approved WhatsApp template to this lead' : 'No valid mobile number'}
                       onClick={() => setModal('whatsapp')}
                     >
                       <MessageCircle className="h-3.5 w-3.5" /> Send WhatsApp
@@ -676,7 +690,7 @@ export default function LeadDetailPage() {
         ) : tab === 'overview' ? (
           <OverviewTab lead={lead} compact={isCounsellor(user)} onEditCustom={canEdit ? () => setTab('discussion') : undefined} onViewNotes={() => setTab('notes')} />
         ) : tab === 'profile' ? (
-          <LeadProfileTab leadId={lead._id} actions={canEdit && lead.mobile ? <CallButton leadId={lead._id} mobile={lead.mobile} /> : undefined} />
+          <LeadProfileTab leadId={lead._id} actions={canEdit && lead.mobile ? <CallButton leadId={lead._id} mobile={lead.mobile} blocked={lead.blocked} /> : undefined} />
         ) : tab === 'discussion' ? (
           <div className="space-y-4">
             <CounsellorDiscussion leadId={lead._id} readOnly={!canEdit} />
@@ -706,6 +720,7 @@ export default function LeadDetailPage() {
       {lead && modal === 'note' && <AddNoteModal lead={lead} onClose={close} />}
       {lead && (modal === 'sms' || modal === 'email' || modal === 'whatsapp') && <SendMessageModal lead={lead} channel={modal} onClose={close} />}
 
+      <BlockedNumbersModal open={blockList} onClose={() => setBlockList(false)} search={lead?.leadNo} />
       <ConfirmDialog
         open={modal === 'delete'}
         onClose={close}

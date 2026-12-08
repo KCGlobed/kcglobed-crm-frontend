@@ -386,6 +386,8 @@ export interface Lead {
   scoreBand?: ScoreBand
   scoreBreakdown?: ScoreBreakdown
   optedOut?: { sms: boolean; email: boolean }
+  /** the lead's number is on the block list (DND): no calls or messages to it */
+  blocked?: boolean
   isOverdue?: boolean
   ownerActive?: boolean | null
   /** outbound calls on the lead (manual + dialer, any outcome), for the list's "No. of Call Attempts" column */
@@ -511,6 +513,8 @@ export interface Notification {
     consultants?: boolean
     /** Channel Partners: a scheduled report that could not be sent (opens its Send history) */
     cpReportRunId?: string
+    /** a Channel Partners bulk send that finished (Partner Communication) */
+    cpCampaignId?: string
   }
   readAt?: string | null
   createdAt: string
@@ -1031,6 +1035,27 @@ export interface CallLog {
   createdAt: string
 }
 
+/** A number on the block list (DND): who blocked it, when and why (apps.telephony.blocklist). */
+export interface BlockedNumber {
+  _id: string
+  number: string
+  lead: { _id: string; name: string; leadNo: string } | null
+  reason: string
+  reasonLabel: string
+  note?: string | null
+  /** the lead's stage when the number was blocked */
+  stage?: string | null
+  subStage?: string | null
+  blockedBy: { _id: string; name: string } | null
+  blockedAt: string
+  isActive: boolean
+  unblockedBy: { _id: string; name: string } | null
+  unblockedAt?: string | null
+  blockedCalls: number
+  lastAttemptAt?: string | null
+  canUnblock: boolean
+}
+
 /** The lead a dialer call belongs to, as the live-calls feed and the call log carry it (null = unknown caller). */
 export interface LiveCallLead {
   _id: string
@@ -1054,6 +1079,8 @@ export interface LiveCallsPayload {
   pending: LiveCall[]
   serverTime: string
   pollSeconds: number
+  /** numbers are blocked (DND): the CRM phone asks about a caller before it rings */
+  screenCalls?: boolean
 }
 
 /** One webhook the admin adds in Smartflo (API Connect → Webhook), as the Calling tab lists it. */
@@ -1585,7 +1612,7 @@ export interface LeadMessage {
   readAt?: string
   /** console-sms / console-email only log the message, so their sent/delivered status is a stand-in */
   provider?: string
-  /** the gateway's id for the message (e.g. Webinfosys MessageId), for delivery reports */
+  /** the gateway's id for the message (e.g. BhashSMS "S.45657"), for delivery reports */
   providerMessageId?: string
   trigger?: string
   sentBy?: string
@@ -1845,8 +1872,10 @@ export interface StaffAlertsResponse {
   /** per built-in trigger, and "custom" for an added alert */
   placeholders: Record<string, StaffAlertPlaceholder[]>
   workingHours: { start: string; end: string; days: number[] }
-  /** "webinfosys" needs a DLT sender id + template id before SMS can be switched on; "console" only logs */
+  /** the SMS gateway in use: "bhashsms", "webinfosys", or "console" (only logs) */
   smsProvider: string
+  /** what that gateway needs on an alert before its SMS can be switched on: "senderId", "dltTemplateId" */
+  smsRequires?: string[]
   dltTypes: string[]
   reminderOptions: number[]
   offsetRange: [number, number]
@@ -1906,7 +1935,7 @@ export interface ReasonCount {
 
 export interface CampaignPreview {
   selected: number
-  excluded: { optedOut: number; invalid: number; duplicate: number }
+  excluded: { optedOut: number; invalid: number; duplicate: number; blocked?: number }
   final: number
   channel: string
   template: MessageTemplate

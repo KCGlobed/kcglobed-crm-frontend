@@ -38,6 +38,7 @@ import { Card } from '../../../components/ui/misc'
 import { cn, formatDateTime, parseApiError } from '../../../lib/utils'
 import { CallLog } from '../../../features/telephony/CallLog'
 import { AutoDialerCard } from './AutoDialerCard'
+import { BlockedNumbersCard } from '../../../features/telephony/BlockNumber'
 import type { TelephonyAgentRow, TelephonyEventRow, TelephonyStatus, TelephonyTemplate } from '../../../types/models'
 
 const copy = (text: string, what = 'Copied') =>
@@ -572,6 +573,7 @@ export function CallingTab() {
       <AgentsCard />
       <AutoDialerCard />
       <RoutingCard status={status} />
+      <BlockedNumbersCard />
       <EventsCard />
       <CallLogCard />
     </div>

@@ -13,6 +13,7 @@ import { useLiveCalls, useStartCall } from './useLiveCalls'
 export function CallButton({
   leadId,
   mobile,
+  blocked,
   label = 'Call',
   showWhenDisabled,
   iconOnly,
@@ -23,6 +24,8 @@ export function CallButton({
 }: {
   leadId: string
   mobile?: string | null
+  /** the number is on the block list (DND): the button is disabled */
+  blocked?: boolean
   label?: string
   showWhenDisabled?: boolean
   iconOnly?: boolean
@@ -38,6 +41,8 @@ export function CallButton({
   const noNumber = !hasDialableNumber(mobile)
   const title = !enabled
     ? 'Calling is not set up yet'
+    : blocked
+      ? 'This number is blocked (DND)'
     : noNumber
       ? 'No valid mobile number'
       : busy
@@ -53,7 +58,7 @@ export function CallButton({
       variant={variant}
       size={iconOnly ? 'icon' : size}
       className={className}
-      disabled={!enabled || noNumber || busy}
+      disabled={!enabled || noNumber || busy || !!blocked}
       loading={dialing}
       title={title}
       aria-label={iconOnly ? label : undefined}

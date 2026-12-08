@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { useCpMessageOptionsQuery, useCpPreviewMessageMutation, useCpSendMessageMutation } from '../../services/consultantsApi'
 import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
-import { Checkbox, FormField, Select } from '../../components/ui/fields'
+import { Checkbox, FormField, Input, Select } from '../../components/ui/fields'
 import { EmailEditor } from '../../components/email/EmailEditor'
 import { EmailPreview } from '../../components/email/EmailPreview'
 import { AttachmentList } from '../../components/email/AttachmentList'
@@ -37,6 +37,14 @@ export function CpSendMessageModal({ lead, channel, onClose }: { lead: CpLeadDet
   const [variables, setVariables] = useState<string[]>([])
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [reviewing, setReviewing] = useState(false)
+  // opted out of this channel (phase 2): only a transactional message, once the sender ticks the confirmation
+  const [sendAnyway, setSendAnyway] = useState(false)
+  const optedOut = !!shown?.optedOut
+  const confirmed = !optedOut || sendAnyway
+  // phase 3: send it later (any hour); never for an opted-out consultant
+  const [schedule, setSchedule] = useState(false)
+  const [when, setWhen] = useState('')
+  const scheduleReady = !schedule || !!when
   const options = optionsData?.data
   const label = LABELS[channel]
   const templated = channel !== 'email'
@@ -53,6 +61,7 @@ export function CpSendMessageModal({ lead, channel, onClose }: { lead: CpLeadDet
     setVariables([])
     setErrors({})
     setReviewing(false)
+    setSendAnyway(false)
     if (!id) return
     try {
       const res = await preview({ id: lead._id, template: id }).unwrap()
@@ -60,6 +69,7 @@ export function CpSendMessageModal({ lead, channel, onClose }: { lead: CpLeadDet
       setSubject(res.data.subject ?? '')
       setBody(res.data.body)
       setVariables(Array.from({ length: res.data.variableCount ?? 0 }, () => ''))
+      if (res.data.optedOut) setSchedule(false)
     } catch (err) {
       toast.error(parseApiError(err).message)
     }
@@ -93,12 +103,15 @@ export function CpSendMessageModal({ lead, channel, onClose }: { lead: CpLeadDet
           template,
           channel,
           ...(channel === 'email' ? { subject, body, documents } : { variables: variables.map((v) => v.trim()) }),
+          ...(optedOut ? { sendAnyway } : {}),
+          ...(schedule && when ? { scheduledAt: new Date(when).toISOString() } : {}),
         },
       }).unwrap()
       if (res.data.status === 'failed') {
         toast.error(res.data.error ?? `${label} failed`)
         if (templated) return setReviewing(false)
-      } else toast.success(`${label} ${res.data.status}`)
+      } else
+        toast.success(res.data.status === 'scheduled' ? `${label} scheduled for ${new Date(when).toLocaleString()}` : `${label} ${res.data.status}`)
       onClose()
     } catch (err) {
       const { message, errors: fe } = parseApiError(err)
@@ -123,8 +136,8 @@ export function CpSendMessageModal({ lead, channel, onClose }: { lead: CpLeadDet
             <Button variant="outline" onClick={() => setReviewing(false)} disabled={sending}>
               Back
             </Button>
-            <Button onClick={onSend} loading={sending} disabled={!shown?.to}>
-              Confirm &amp; Send {label}
+            <Button onClick={onSend} loading={sending} disabled={!shown?.to || !confirmed || !scheduleReady}>
+              {schedule ? 'Confirm & Schedule' : `Confirm & Send ${label}`}
             </Button>
           </>
         ) : (
@@ -133,12 +146,16 @@ export function CpSendMessageModal({ lead, channel, onClose }: { lead: CpLeadDet
               Cancel
             </Button>
             {templated ? (
-              <Button onClick={review} disabled={!shown?.to || previewing}>
+              <Button onClick={review} disabled={!shown?.to || previewing || !confirmed || !scheduleReady}>
                 Review
               </Button>
             ) : (
-              <Button onClick={onSend} loading={sending} disabled={!shown?.to || !subject.trim() || !body.trim()}>
-                Send Email
+              <Button
+                onClick={onSend}
+                loading={sending}
+                disabled={!shown?.to || !subject.trim() || !body.trim() || !confirmed || !scheduleReady}
+              >
+                {schedule ? 'Schedule Email' : 'Send Email'}
               </Button>
             )}
           </>
@@ -174,6 +191,32 @@ export function CpSendMessageModal({ lead, channel, onClose }: { lead: CpLeadDet
           <p className="flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
             <AlertTriangle className="h-3.5 w-3.5" /> {shown.warning}
           </p>
+        )}
+        {shown?.to && !optedOut && (
+          <div className="flex flex-wrap items-center gap-3 text-sm text-slate-700">
+            <label className="flex items-center gap-2">
+              <Checkbox checked={schedule} disabled={reviewing} onChange={(e) => setSchedule(e.target.checked)} data-testid="cp-send-schedule" />
+              Schedule for later
+            </label>
+            {schedule && (
+              <Input
+                type="datetime-local"
+                aria-label="Send at"
+                className="!w-auto"
+                value={when}
+                disabled={reviewing}
+                onChange={(e) => setWhen(e.target.value)}
+              />
+            )}
+          </div>
+        )}
+        {optedOut && shown?.to && (
+          <label className="flex items-start gap-2 rounded-lg border border-amber-200 px-3 py-2 text-xs text-slate-700" data-testid="cp-send-anyway">
+            <Checkbox className="mt-0.5" checked={sendAnyway} disabled={reviewing} onChange={(e) => setSendAnyway(e.target.checked)} />
+            <span>
+              This is a transactional message (the MoU, documents, an answer to their question), not marketing. Send it anyway.
+            </span>
+          </label>
         )}
         {shown && templated && !reviewing && (
           <DltVariableFields

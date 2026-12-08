@@ -8,6 +8,7 @@ import { FormField, Input, Select, Textarea } from '../../components/ui/fields'
 import { Skeleton } from '../../components/ui/feedback'
 import { cn, parseApiError } from '../../lib/utils'
 import type { CpLeadDetail, CpLogBody, CpStage, CpSubStage } from '../../types/consultants'
+import { CallProofField, type ProofValue } from '../leads/CallProofField'
 import { CpStageBadge } from './CpStageBadge'
 import { CP_STAGE_TYPES, isoToLocalInput, localInputToIso } from './cpShared'
 
@@ -66,6 +67,29 @@ function CpLogForm({ lead, withCall, onClose }: { lead: CpLeadDetail; withCall: 
   const [followUpType, setFollowUpType] = useState('')
   const [followUpNotes, setFollowUpNotes] = useState('')
   const [errors, setErrors] = useState<Errors>({})
+  // "Call made", as a student lead's Log Call: the duration (required, 0 = did not connect), the screenshot of the
+  // call and the recording (both optional here), uploaded as soon as picked (or pasted)
+  const [hours, setHours] = useState('')
+  const [minutes, setMinutes] = useState('')
+  const [seconds, setSeconds] = useState('')
+  const [screenshots, setScreenshots] = useState<ProofValue[]>([])
+  const [recording, setRecording] = useState<ProofValue[]>([])
+  const [shotBusy, setShotBusy] = useState(false)
+  const [recBusy, setRecBusy] = useState(false)
+  const [pasted, setPasted] = useState<File | null>(null)
+  const durationEntered = [hours, minutes, seconds].some((v) => v.trim() !== '')
+  const part = (value: string, max: number) => (value.trim() === '' ? 0 : /^\d+$/.test(value.trim()) && Number(value) <= max ? Number(value) : NaN)
+  const duration = part(hours, 6) * 3600 + part(minutes, 59) * 60 + part(seconds, 59)
+  const durationProblem = !call
+    ? undefined
+    : !durationEntered
+      ? 'Enter the call duration'
+      : Number.isNaN(duration)
+        ? 'Use whole numbers: hours up to 6, minutes and seconds 0–59'
+        : duration > 6 * 3600
+          ? 'A call can be at most 6 hours'
+          : undefined
+  const proofMissing = call && (shotBusy || recBusy) // a file still uploading
 
   const stage = stages.find((s) => s._id === stageId)
   // the sub-stage in effect: only one the chosen stage offers
@@ -122,6 +146,7 @@ function CpLogForm({ lead, withCall, onClose }: { lead: CpLeadDetail; withCall: 
       if (!followUpAt) found.nextFollowUpAt = 'Set the next follow-up date and time'
       else if (!inFuture(followUpAt)) found.nextFollowUpAt = 'The next follow-up must be in the future'
     }
+    if (call && durationProblem) found.durationSeconds = durationProblem
     return found
   }
 
@@ -140,6 +165,9 @@ function CpLogForm({ lead, withCall, onClose }: { lead: CpLeadDetail; withCall: 
       remark: remark.trim() || undefined,
       ...(isOpenStage
         ? { nextFollowUpAt: localInputToIso(followUpAt), followUpType: fuType, followUpNotes: followUpNotes.trim() || undefined }
+        : {}),
+      ...(call
+        ? { durationSeconds: duration, screenshotIds: screenshots.map((s) => s.id), recordingId: recording[0]?.id ?? null }
         : {}),
     }
     try {
@@ -175,13 +203,29 @@ function CpLogForm({ lead, withCall, onClose }: { lead: CpLeadDetail; withCall: 
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={onSave} loading={saving} disabled={lead.locked || metaLoading || !stage} data-testid="cp-log-save">
+          <Button
+            onClick={onSave}
+            loading={saving}
+            disabled={lead.locked || metaLoading || !stage || !!durationProblem || proofMissing}
+            data-testid="cp-log-save"
+          >
             {call ? 'Log Call' : 'Update Stage'}
           </Button>
         </>
       }
     >
-      <div className="space-y-4" data-testid="cp-log-drawer">
+      <div
+        className="space-y-4"
+        data-testid="cp-log-drawer"
+        onPaste={(e) => {
+          // a screenshot pasted anywhere in the drawer becomes the call screenshot
+          const image = Array.from(e.clipboardData.files).find((f) => f.type.startsWith('image/'))
+          if (image && call) {
+            e.preventDefault()
+            setPasted(new File([image], image.name || 'call-screenshot.png', { type: image.type }))
+          }
+        }}
+      >
         {lead.locked && (
           <Note tone="ok" icon={Lock} testId="cp-log-locked">
             <b>Onboarded — locked.</b> This partner is onboarded; the lead's stage can no longer change.
@@ -216,6 +260,37 @@ function CpLogForm({ lead, withCall, onClose }: { lead: CpLeadDetail; withCall: 
         </div>
 
         {/* stage: a compact grid, grouped Open → Won → Closed, in the stages' own colours */}
+        {call && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3" data-testid="cp-log-call-proof">
+            <FormField
+              label="Call Duration"
+              required
+              error={errors.durationSeconds ?? (durationEntered ? durationProblem : undefined)}
+              hint={durationEntered ? undefined : 'hh : mm : ss · enter 0 for a call that did not connect'}
+            >
+              <div className="flex items-center gap-1">
+                <Input className="!w-16" type="number" min={0} placeholder="hh" aria-label="Hours" value={hours} onChange={(e) => (setHours(e.target.value), clear('durationSeconds'))} />
+                <span className="text-slate-400">:</span>
+                <Input className="!w-16" type="number" min={0} max={59} placeholder="mm" aria-label="Minutes" value={minutes} onChange={(e) => (setMinutes(e.target.value), clear('durationSeconds'))} />
+                <span className="text-slate-400">:</span>
+                <Input className="!w-16" type="number" min={0} max={59} placeholder="ss" aria-label="Seconds" value={seconds} onChange={(e) => (setSeconds(e.target.value), clear('durationSeconds'))} />
+              </div>
+            </FormField>
+            <div className="mt-3 space-y-3 border-t border-slate-200 pt-3">
+              <CallProofField
+                kind="screenshot"
+                section="consultants"
+                value={screenshots}
+                onChange={(v) => (setScreenshots(v), clear('screenshotId'))}
+                onBusy={setShotBusy}
+                pasted={pasted}
+                error={errors.screenshotId ?? errors.screenshotIds}
+              />
+              <CallProofField kind="recording" section="consultants" value={recording} onChange={setRecording} onBusy={setRecBusy} error={errors.recordingId} />
+            </div>
+          </div>
+        )}
+
         <FormField label="Stage" required error={errors.stage}>
           {metaLoading ? (
             <Skeleton className="h-28 w-full" />

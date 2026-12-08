@@ -3,7 +3,7 @@ import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   capabilitiesOf, dayRange, describeTest, errorChannel, fill, filterAlerts, groupRows, kindOf, needsDlt, refusalMessage,
-  rowToBody, splitByKind,
+  rowToBody, smsDetailsMissing, smsNeeds, splitByKind,
 } from './notifications.ts'
 
 const row = (over = {}) => ({
@@ -27,6 +27,20 @@ describe('which editor tab a refusal belongs to', () => {
     assert.equal(needsDlt({ smsDltTemplateId: 'x' }), true)
     assert.equal(needsDlt({ smsSenderId: 'x' }), true)
     assert.equal(needsDlt({ smsBody: 'x' }), false)
+  })
+  test('what the SMS gateway needs on an alert', () => {
+    const webinfosys = smsNeeds({ smsProvider: 'webinfosys', smsRequires: ['senderId', 'dltTemplateId'] })
+    const bhash = smsNeeds({ smsProvider: 'bhashsms', smsRequires: ['senderId'] })
+    assert.deepEqual([webinfosys, bhash], [{ sender: true, template: true }, { sender: true, template: false }])
+    assert.deepEqual(smsNeeds({ smsProvider: 'console', smsRequires: [] }), { sender: false, template: false })
+    // a backend from before smsRequires: the provider name decides, as it did
+    assert.deepEqual(smsNeeds({ smsProvider: 'webinfosys' }), { sender: true, template: true })
+    assert.deepEqual(smsNeeds({ smsProvider: 'console' }), { sender: false, template: false })
+    // BhashSMS: the sender id alone is enough; Webinfosys still wants the template id
+    assert.equal(smsDetailsMissing(bhash, { smsSenderId: 'GCCKCG', smsDltTemplateId: null }), false)
+    assert.equal(smsDetailsMissing(bhash, { smsSenderId: '', smsDltTemplateId: '1107' }), true)
+    assert.equal(smsDetailsMissing(webinfosys, { smsSenderId: 'GCCKCG', smsDltTemplateId: null }), true)
+    assert.equal(smsDetailsMissing({ sender: false, template: false }, {}), false)
   })
   test('the toast names what to add', () => {
     assert.match(refusalMessage('sms', 'nope'), /SMS text and DLT details/)

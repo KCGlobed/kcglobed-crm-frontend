@@ -34,6 +34,13 @@ describe('fillDltVariables', () => {
     assert.equal(fillDltVariables('Hi {first_name}, code {#var#}', ['9']), 'Hi {first_name}, code 9')
   })
 
+  test('typed DLT markers ({#alp#}, {#urg#}) count and fill in order with {#var#}', () => {
+    const typed = '{#alp#}, profile created. Closes Jun 10: {#urg#} - GCC School'
+    assert.equal(dltVariableCount(typed), 2)
+    assert.equal(fillDltVariables(typed, ['Asha', 'gcc.in/b']), 'Asha, profile created. Closes Jun 10: gcc.in/b - GCC School')
+    assert.equal(fillDltVariables('A {#alp#} B {#var#} C {#urg#}', ['x', '', 'z']), 'A x B {#var#} C z')
+  })
+
   test('the DLT length rule is 30 characters', () => {
     assert.equal(DLT_VAR_MAX, 30)
   })

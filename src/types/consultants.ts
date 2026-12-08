@@ -1,6 +1,6 @@
 /** Channel Partners (backend apps.consultants, /api/v1/consultants): consultant leads, apart from the student leads. */
 
-import type { MessageTemplate, SavedText } from './models'
+import type { CallProofFile, MessageTemplate, SavedText } from './models'
 
 export type CpStageType = 'open' | 'won' | 'closed'
 export type CpFollowUpView = 'today' | 'overdue' | 'upcoming' | 'completed'
@@ -104,6 +104,8 @@ export interface CpLead {
   createdBy: CpPerson | null
   createdAt: string
   updatedAt: string
+  /** Communication phase 2: the channels the consultant opted out of (STOP, the email's Unsubscribe link) */
+  optedOut?: Record<'sms' | 'email' | 'whatsapp', boolean>
 }
 
 export interface CpCall {
@@ -114,6 +116,10 @@ export interface CpCall {
   calledBy: CpPerson | null
   stage: string | null
   subStage: string | null
+  /** Log Call → "Call made": the duration entered and its proofs (calls logged before have none) */
+  durationSeconds?: number | null
+  screenshot?: CallProofFile | null
+  recording?: CallProofFile | null
 }
 
 export interface CpLeadDetail extends CpLead {
@@ -162,6 +168,11 @@ export interface CpLogBody {
   nextFollowUpAt?: string | null
   followUpType?: string
   followUpNotes?: string
+  /** "Call made": the duration (required, 0 = did not connect), the screenshot (required) and the recording (optional),
+   *  uploaded first */
+  durationSeconds?: number
+  screenshotIds?: string[]
+  recordingId?: string | null
 }
 
 export interface CpFollowUp {
@@ -322,16 +333,19 @@ export interface CpTargetListParams {
   search?: string
 }
 
-/** Channel Partners › Communication: an SMS / email / WhatsApp sent to a consultant lead from its page. */
+/** Channel Partners › Communication: an SMS / email / WhatsApp sent to a consultant lead from its page, or (direction
+ *  "in") the consultant's WhatsApp reply. */
 export interface CpMessage {
   _id: string
   lead: string
   channel: 'sms' | 'email' | 'whatsapp'
+  /** out: sent from the CRM; in: the consultant's WhatsApp reply (`to` is then their number) */
+  direction?: 'in' | 'out'
   template?: string
   to: string
   subject?: string
   body: string
-  /** sent | delivered | undelivered | failed | bounced */
+  /** sent | delivered | undelivered | failed | bounced; received (a reply) */
   status: string
   error?: string
   /** the failure in plain words (DND, wrong number …) */
@@ -343,6 +357,9 @@ export interface CpMessage {
   deliveredAt?: string
   /** WhatsApp: the consultant opened it */
   readAt?: string
+  /** phase 3: a send for later (status scheduled until then); a bulk send's recipient */
+  scheduledAt?: string
+  campaign?: string
   createdAt: string
 }
 
@@ -368,6 +385,8 @@ export interface CpMessagePreview {
   subject?: string | null
   body: string
   variableCount: number
+  /** the consultant opted out of this channel: only a transactional message, once the sender confirms it */
+  optedOut?: boolean
   warning?: string
 }
 
@@ -379,4 +398,107 @@ export interface CpSendMessageBody {
   body?: string
   /** email: ids of the lead's documents to attach */
   documents?: string[]
+  /** an opted-out consultant: the sender confirmed it is a transactional message */
+  sendAnyway?: boolean
+  /** phase 3: send it later (ISO); not for an opted-out consultant */
+  scheduledAt?: string
+}
+
+/** Phase 3: who a bulk send goes to — the ticked leads, or every lead the Partner Leads filters match. */
+export type CpBulkAudience = { leadIds: string[] } | { selectAll: true; filters: Record<string, string> }
+
+export interface CpBulkBody {
+  name?: string
+  channel: 'sms' | 'email' | 'whatsapp'
+  template: string
+  variables?: string[]
+  audience: CpBulkAudience
+  scheduledAt?: string
+}
+
+export interface CpBulkPreview {
+  selected: number
+  final: number
+  excluded: { optedOut: number; invalid: number; duplicate: number }
+  channel: 'sms' | 'email' | 'whatsapp'
+  template: MessageTemplate
+  sample: { to: string | null; leadNo: string; name: string; subject?: string | null; body: string } | null
+}
+
+/** A Channel Partners bulk send with where its messages stand. */
+export interface CpCampaign {
+  _id: string
+  name: string
+  channel: 'sms' | 'email' | 'whatsapp'
+  template?: string
+  /** scheduled | sending | done | cancelled */
+  status: string
+  scheduledAt?: string
+  startedAt?: string
+  finishedAt?: string
+  counts: { selected?: number; final?: number; excluded?: { optedOut: number; invalid: number; duplicate: number } }
+  createdBy?: string
+  createdAt: string
+  report: Record<string, number>
+  /** the student report's columns; null = the channel cannot report it (N/A) */
+  metrics: Record<string, number | null>
+  stalled: boolean
+  failures?: { leadId: string; lead: string; name: string; to: string; status: string; reason?: string; detail: string }[]
+}
+
+/** A stage automation: a template that goes out when a lead reaches a stage (and sub-stage), now or later. */
+export interface CpAutomation {
+  _id: string
+  name: string
+  channel: 'sms' | 'email' | 'whatsapp'
+  template: { _id: string; name: string } | null
+  stage: { _id: string; name: string }
+  subStage: { _id: string; name: string } | null
+  delayMinutes: number
+  variables: string[]
+  isActive: boolean
+  sentCount: number
+  lastSentAt?: string
+  createdBy?: string
+  updatedBy?: string
+  updatedAt: string
+}
+
+export interface CpAutomationBody {
+  name: string
+  channel: 'sms' | 'email' | 'whatsapp'
+  template: string
+  stage: string
+  subStage?: string | null
+  delayMinutes: number
+  variables?: string[]
+  isActive: boolean
+}
+
+/** One message of a consultant lead's WhatsApp chat (both directions). */
+export interface CpChatMessage {
+  _id: string
+  direction: 'in' | 'out'
+  body: string
+  status: string
+  error?: string
+  template?: string
+  sentBy?: string
+  sentAt: string
+  deliveredAt?: string
+  /** out: the consultant opened it (blue ticks) */
+  readAt?: string
+  reason?: string
+  createdAt: string
+}
+
+/** The consultant lead's WhatsApp chat (Channel Partners › Communication phase 2). */
+export interface CpWhatsAppChat {
+  to: string | null
+  optedOut: boolean
+  /** typed replies are allowed until then (24 h after the consultant's last message); null = templates only */
+  windowOpenUntil: string | null
+  canSendText: boolean
+  unread: number
+  messages: CpChatMessage[]
 }

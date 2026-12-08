@@ -234,7 +234,11 @@ export function MessageHistory({ lead, channel, canSend }: { lead: Lead; channel
         })}
         <div ref={bottom} />
       </div>
-      {canSend && (
+      {canSend && lead.blocked ? (
+        <div className="border-t border-red-100 bg-red-50 p-3 text-xs font-medium text-red-700" data-testid="blocked-note">
+          This number is blocked (DND). No message can be sent until the Super Admin unblocks it.
+        </div>
+      ) : canSend && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white p-3 text-xs text-slate-600">
           <span>{to ? meta.hint : `This lead has ${meta.missing}.`}</span>
           <Button size="sm" onClick={() => setComposer(true)} disabled={!to}>
