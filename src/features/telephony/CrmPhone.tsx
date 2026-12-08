@@ -3,12 +3,13 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Phone, PhoneIncoming, PhoneOff } from 'lucide-react'
 import { useAppDispatch } from '../../app/hooks'
 import { api } from '../../services/api'
-import { useLogPhoneCallMutation, useSoftphoneCallerQuery } from '../../services/telephonyApi'
+import { telephonyApi, useLogPhoneCallMutation, useSoftphoneCallerQuery } from '../../services/telephonyApi'
 import { Button } from '../../components/ui/Button'
-import { answer, decline, disconnectPhone, usePhone, type PhoneCall } from './softphone'
+import { answer, decline, disconnectPhone, setCallScreen, usePhone, type PhoneCall } from './softphone'
 import { useConnectPhone } from './useConnectPhone'
 import { leadNavOptions } from './leadNav'
 import { useLiveCalls, useTelephonyEnabled } from './useLiveCalls'
+import { BlockNumberButton } from './BlockNumber'
 
 const leadPath = (leadId: string) => `/app/leads/${leadId}`
 const STILL_LISTED_MS = 60_000
@@ -44,11 +45,26 @@ export function CrmPhone() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled])
 
+  // while any number is blocked (DND), the phone asks the CRM about a caller before it rings; with nothing blocked
+  // it rings at once, as before
+  const { data: liveFeed } = telephonyApi.endpoints.liveCalls.useQueryState(undefined) // the feed everyone polls
+  const anyBlocked = !!liveFeed?.data.screenCalls
+  useEffect(() => {
+    if (!anyBlocked) return
+    setCallScreen((n) =>
+      dispatch(telephonyApi.endpoints.softphoneCaller.initiate(n, { forceRefetch: true, subscribe: false }))
+        .unwrap()
+        .then((res) => !!res.data.blocked)
+    )
+    return () => setCallScreen(null)
+  }, [anyBlocked, dispatch])
+
   // whose call it is: the lead the answered card showed, else the lead with this number (`currentData` is this
   // number's answer only — never the previous call's while the new one is looked up)
   const number = live?.number
   const { currentData: caller } = useSoftphoneCallerQuery(number ?? '', { skip: !number })
-  const leadId = live?.leadId ?? caller?.data.lead?._id ?? null
+  // a blocked number (DND) never opens its lead: the call is turned down and cut
+  const leadId = live?.leadId ?? (caller?.data.blocked ? null : caller?.data.lead?._id) ?? null
   useEffect(() => {
     if (live && leadId) leadOfCall.current.set(live.id, leadId)
   }, [live, leadId])
@@ -111,7 +127,8 @@ function IncomingCard({ call }: { call: PhoneCall }) {
   const { data } = useSoftphoneCallerQuery(call.number, { skip: !call.number })
   const lead = data?.data.lead ?? null
   // a lead this counsellor cannot open: turned down at once (busy), so Smartflo's ring group moves on towards its owner
-  const notMine = !!(data?.data.notMine || data?.data.otherOwner)
+  // a blocked number (DND) is turned down the same way, without ringing
+  const notMine = !!(data?.data.notMine || data?.data.otherOwner || data?.data.blocked)
   useEffect(() => {
     if (notMine) decline(call.id)
   }, [notMine, call.id])
@@ -146,6 +163,14 @@ function IncomingCard({ call }: { call: PhoneCall }) {
         <Button variant="success" size="sm" onClick={() => answer(call.id, lead?._id)} data-testid="phone-answer">
           <Phone className="h-4 w-4" /> Answer
         </Button>
+        {call.number && (
+          <BlockNumberButton
+            target={{ number: call.number, label: lead ? lead.name : call.number }}
+            variant="ghost"
+            className="col-span-2 !h-7 text-[11px] text-slate-500 hover:text-red-600"
+            onBlocked={() => decline(call.id)}
+          />
+        )}
       </div>
     </div>
   )

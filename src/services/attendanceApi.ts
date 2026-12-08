@@ -5,6 +5,7 @@ import type {
   AttendanceCallRow,
   AttendanceRow,
   AttendanceToday,
+  BlockedNumber,
   BreakEntry,
   BreaksToday,
   BreakType,
@@ -62,6 +63,11 @@ export const attendanceApi = api.injectEndpoints({
       query: (params) => ({ url: '/attendance/dialer-runs', params: cleanParams(params) }),
       providesTags: ['Attendance'],
     }),
+    // Blocked Calls: the numbers blocked (DND) in the range, with who blocked, the stage, the reason and the note
+    attendanceBlockedNumbers: build.query<ApiListResponse<BlockedNumber>, Record<string, unknown>>({
+      query: (params) => ({ url: '/attendance/blocked-numbers', params: cleanParams(params) }),
+      providesTags: ['Attendance', 'BlockedNumbers'],
+    }),
     attendanceDialerRun: build.query<ApiResponse<DialerRunDetail>, string>({
       query: (id) => `/attendance/dialer-runs/${id}`,
       providesTags: ['Attendance'],
@@ -83,6 +89,7 @@ export const {
   useAttendanceReportQuery,
   useAttendanceCallsQuery,
   useAttendanceDialerRunsQuery,
+  useAttendanceBlockedNumbersQuery,
   useAttendanceDialerRunQuery,
   useBreakEntriesQuery,
 } = attendanceApi

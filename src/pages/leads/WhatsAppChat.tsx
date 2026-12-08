@@ -119,7 +119,11 @@ export function WhatsAppChat({ lead, canSend }: { lead: Lead; canSend: boolean }
         })}
         <div ref={bottom} />
       </div>
-      {canSend && (
+      {canSend && lead.blocked ? (
+        <div className="border-t border-red-100 bg-red-50 p-3 text-xs font-medium text-red-700" data-testid="blocked-note">
+          This number is blocked (DND). No message can be sent until the Super Admin unblocks it.
+        </div>
+      ) : canSend && (
         <div className="border-t border-slate-200 bg-white p-3">
           {chat.canSendText ? (
             <div className="flex items-end gap-2">

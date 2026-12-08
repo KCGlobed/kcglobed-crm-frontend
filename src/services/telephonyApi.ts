@@ -2,6 +2,8 @@ import { api } from './api'
 import type {
   ApiListResponse,
   ApiResponse,
+  BlockedNumber,
+  Pagination,
   DialerAgentDoc,
   DialerConfig,
   DialerOverview,
@@ -183,8 +185,25 @@ export const telephonyApi = api.injectEndpoints({
       query: () => '/telephony/dialer/me/phone',
       keepUnusedDataFor: 0,
     }),
-    softphoneCaller: build.query<ApiResponse<{ lead: LiveCallLead | null; notMine?: boolean; otherOwner?: Ref | null }>, string>({
+    softphoneCaller: build.query<ApiResponse<{ lead: LiveCallLead | null; notMine?: boolean; otherOwner?: Ref | null; blocked?: boolean }>, string>({
       query: (number) => ({ url: '/telephony/dialer/me/caller', params: { number } }),
+      providesTags: ['BlockedNumbers'], // a block / unblock changes who may ring
+    }),
+    /** The block list (DND): who blocked which number. */
+    blockedNumbers: build.query<
+      ApiResponse<{ rows: BlockedNumber[]; blockers: { _id: string; name: string }[] }> & { pagination?: Pagination },
+      { status?: string; blockedBy?: string; search?: string; page?: number; page_size?: number }
+    >({
+      query: (params) => ({ url: '/telephony/blocked-numbers', params: cleanParams(params) }),
+      providesTags: ['BlockedNumbers'],
+    }),
+    blockNumber: build.mutation<ApiResponse<BlockedNumber>, { leadId?: string; callId?: string; number?: string; reason?: string; note?: string }>({
+      query: (body) => ({ url: '/telephony/blocked-numbers', method: 'POST', body: cleanParams(body) }),
+      invalidatesTags: (_r, error) => (error ? [] : ['BlockedNumbers', 'Lead', { type: 'Leads', id: 'LIST' }, 'LiveCalls', 'LeadTimeline']),
+    }),
+    unblockNumber: build.mutation<ApiResponse<BlockedNumber>, string>({
+      query: (id) => ({ url: `/telephony/blocked-numbers/${id}/unblock`, method: 'POST' }),
+      invalidatesTags: (_r, error) => (error ? [] : ['BlockedNumbers', 'Lead', { type: 'Leads', id: 'LIST' }, 'LeadTimeline']),
     }),
     queueForDialer: build.mutation<ApiResponse<DialerQueueResult>, { leadIds: string[] }>({
       query: (body) => ({ url: '/telephony/dialer/queue', method: 'POST', body }),
@@ -236,6 +255,9 @@ export const {
   useQueueForDialerMutation,
   useDialerProgressQuery,
   useClearDialerProgressMutation,
+  useBlockedNumbersQuery,
+  useBlockNumberMutation,
+  useUnblockNumberMutation,
   useDialerSessionMutation,
   useLazyMySoftphoneQuery,
   useLazySoftphoneCallerQuery,

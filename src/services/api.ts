@@ -102,6 +102,7 @@ const crmApi = createApi({
     'AuditLogs',
     'SavedFilters',
     'LeadCalls',
+    'BlockedNumbers',
     'LeadHistory',
     'LeadDiscussion',
     'LeadDocuments',

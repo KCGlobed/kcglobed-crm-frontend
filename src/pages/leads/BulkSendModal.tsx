@@ -136,6 +136,7 @@ export function BulkSendModal({
               ['Opted out', preview.excluded.optedOut],
               [`No valid ${channel === 'email' ? 'email' : 'mobile'}`, preview.excluded.invalid],
               ['Duplicate', preview.excluded.duplicate],
+              ...(preview.excluded.blocked ? [['Blocked (DND)', preview.excluded.blocked] as [string, number]] : []),
               ['Final', preview.final],
             ].map(([k, v]) => (
               <div key={k} className="rounded-lg border border-slate-200 p-2 text-center">

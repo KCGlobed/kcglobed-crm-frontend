@@ -473,11 +473,44 @@ function onSession(e: RTCSessionEvent) {
     call = { ...call, calling: kind === 'outbound', kind, leadId: placedByCrm ? expectLeadId : undefined }
     pickUp(s, call) // no incoming card: the CRM placed this call, the calling dock shows it at once
   } else {
-    ringingSessions.set(s.id, s)
-    setIncoming([...state.incoming, call])
-    warmMic()
-    if (state.incoming.length === 1) startRinging(call.name || call.number || 'Smartflo')
+    const ring = () => {
+      if (s.isEnded()) return
+      ringingSessions.set(s.id, s)
+      setIncoming([...state.incoming, call])
+      warmMic()
+      if (state.incoming.length === 1) startRinging(call.name || call.number || 'Smartflo')
+    }
+    const screen = callScreen
+    if (!screen || !call.number) {
+      ring()
+      return
+    }
+    // numbers are blocked (DND): ask before ringing, so a blocked caller never rings or shows here; no answer in
+    // SCREEN_WAIT_MS, or an error: it rings as usual
+    let decided = false
+    const decide = (blocked: boolean) => {
+      if (decided) return
+      decided = true
+      window.clearTimeout(timer)
+      if (!blocked) return ring()
+      note('blocked number: turned down without ringing')
+      try {
+        s.terminate({ status_code: 486, reason_phrase: 'Busy Here' })
+      } catch {
+        // already gone
+      }
+    }
+    const timer = window.setTimeout(() => decide(false), SCREEN_WAIT_MS)
+    screen(call.number).then(decide, () => decide(false))
   }
+}
+
+const SCREEN_WAIT_MS = 1500
+let callScreen: ((number: string) => Promise<boolean>) | null = null
+
+/** Sets (or clears) the check run before an incoming call rings: true = the number is blocked, turn it down silently. */
+export function setCallScreen(fn: ((number: string) => Promise<boolean>) | null) {
+  callScreen = fn
 }
 
 function pickUp(s: RTCSession, call?: PhoneCall) {

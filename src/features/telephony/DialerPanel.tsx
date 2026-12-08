@@ -11,6 +11,8 @@ import { DIALER_START_EVENT, DIALER_TOGGLE_EVENT, toggleDialer } from './events'
 import { cancelExpectedCall, expectCall, setAutoAnswerAll, usePhone, type PhoneStatus } from './softphone'
 import { useConnectPhone } from './useConnectPhone'
 import { useTelephonyEnabled } from './useLiveCalls'
+import { BlockedNumbersModal } from './BlockNumber'
+import { useCurrentUser } from '../../app/hooks'
 
 const OPEN_KEY = 'crm.dialer.open'
 const SOFTPHONE_URL = 'https://chrome.google.com/webstore/detail/smartflo-softphone/dbhcchccbhpnohpmcallfdfcfnogdfpo'
@@ -77,6 +79,8 @@ export function DialerPanel() {
     }
   })
   const [showPassword, setShowPassword] = useState(false)
+  const [blockList, setBlockList] = useState(false)
+  const user = useCurrentUser()
   const [breakCode, setBreakCode] = useState('')
   const { data } = useMyDialerQuery(undefined, { skip: !enabled || !open, pollingInterval: open ? 10000 : 0 })
   const [run, { isLoading: busy, originalArgs }] = useDialerSessionMutation()
@@ -276,6 +280,14 @@ export function DialerPanel() {
           </button>
         </div>
       )}
+      {user?.isSuperAdmin && (
+        <div className="border-t border-slate-200 px-3 py-2">
+          <button type="button" className="text-[11px] text-slate-500 underline hover:text-brand-700" onClick={() => setBlockList(true)} data-testid="open-block-list">
+            Blocked numbers (DND)
+          </button>
+        </div>
+      )}
+      {user?.isSuperAdmin && <BlockedNumbersModal open={blockList} onClose={() => setBlockList(false)} />}
       {live && (
         <div className="border-t border-slate-200 px-3 py-2 text-right">
           <button type="button" className={cn('text-[11px] text-slate-500 underline hover:text-red-600', busy && 'pointer-events-none opacity-50')} onClick={() => act('logout')}>
