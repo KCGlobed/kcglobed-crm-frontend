@@ -10,3 +10,20 @@ export const CALL_KINDS: Record<AttendanceCallKind, { label: string; tone: Badge
 }
 
 export const CALL_KIND_OPTIONS = (Object.keys(CALL_KINDS) as AttendanceCallKind[]).map((value) => ({ value, label: CALL_KINDS[value].label }))
+
+/** The query params the Call Proofs column filters use (backend attendance.services.call_proof_rows). */
+export const CALL_PROOF_FILTER_KEYS = [
+  'direction',
+  'call_status',
+  'talk_min',
+  'talk_max',
+  'time_from',
+  'time_to',
+  'hung_up',
+  'ring_min',
+  'total_min',
+  'total_max',
+  'proof',
+  'disposition',
+  'source',
+] as const

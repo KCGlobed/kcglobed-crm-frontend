@@ -19,7 +19,8 @@ import { Select } from '../../components/ui/fields'
 import { FilterBar, PageHeader, SearchInput, Tabs } from '../../components/ui/misc'
 import type { AttendanceRow, BreakEntry } from '../../types/models'
 import { CallProofsTab } from './attendance/CallProofsTab'
-import { CALL_KIND_OPTIONS } from './attendance/callKinds'
+import { CALL_KIND_OPTIONS, CALL_PROOF_FILTER_KEYS } from './attendance/callKinds'
+import { CallProofFilters } from './attendance/CallProofFilters'
 import { DialerRunsTab } from './attendance/DialerRunsTab'
 import { BlockedCallsTab } from './attendance/BlockedCallsTab'
 
@@ -51,7 +52,7 @@ const DESCRIPTIONS: Record<Tab, string> = {
   blocked: 'Numbers blocked (DND): which counsellor blocked which number, when, at which lead stage and the note saying why. A blocked number\'s incoming calls are cut and no call or message goes to it. Shown by the date it was blocked.',
   dialer: 'Progressive dialer runs: who is dialing now, when each run started and how long it ran, how many leads were called and connected, and the talk time. View a run for each lead with its calls and recordings.',
 }
-const FILTER_KEYS = ['tab', 'date_from', 'date_to', 'user', 'search', 'type', 'status', 'kind']
+const FILTER_KEYS = ['tab', 'date_from', 'date_to', 'user', 'search', 'type', 'status', 'kind', ...CALL_PROOF_FILTER_KEYS]
 
 const clock = (iso?: string) => (iso ? dayjs(iso).format('h:mm A') : '—')
 const muted = (text: string) => <span className="text-xs text-slate-400">{text}</span>
@@ -89,7 +90,7 @@ export default function AttendancePage() {
   const today = dayjs().format('YYYY-MM-DD')
   const dateFrom = (query.date_from as string) || today
   const dateTo = (query.date_to as string) || today
-  const hasFilters = ['date_from', 'date_to', 'user', 'search', 'type', 'status', 'kind'].some((k) => query[k])
+  const hasFilters = ['date_from', 'date_to', 'user', 'search', 'type', 'status', 'kind', ...CALL_PROOF_FILTER_KEYS].some((k) => query[k])
   const tabParams = (key: Tab) => (key === 'consolidated' ? new URLSearchParams() : new URLSearchParams({ tab: key }))
   const resetFilters = () => setSearchParams(tabParams(tab), { replace: true })
   const switchTab = (key: string) => {
@@ -291,14 +292,16 @@ export default function AttendancePage() {
         }
       >
         <SearchInput className="w-full sm:w-56" value={query.search ?? ''} onSearch={(v) => setParam('search', v)} placeholder={callsTab ? 'Employee or lead…' : blockedTab ? 'Counsellor, lead or number…' : 'Employee name…'} />
-        <Select className="!w-auto" value={(query.user as string) ?? ''} onChange={(e) => setParam('user', e.target.value)}>
-          <option value="">All employees</option>
-          {employees.map((p) => (
-            <option key={p._id} value={p._id}>
-              {p.name}
-            </option>
-          ))}
-        </Select>
+        {!callsTab && (
+          <Select className="!w-auto" value={(query.user as string) ?? ''} onChange={(e) => setParam('user', e.target.value)}>
+            <option value="">All employees</option>
+            {employees.map((p) => (
+              <option key={p._id} value={p._id}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        )}
         <DateRangeFilter
           label="Date"
           heading="Attendance Between"
@@ -316,6 +319,7 @@ export default function AttendancePage() {
             ))}
           </Select>
         )}
+        {callsTab && <CallProofFilters query={query} employees={employees} onApply={setFilters} />}
         {blockedTab && (
           <Select className="!w-auto" value={(query.status as string) ?? ''} onChange={(e) => setParam('status', e.target.value)}>
             <option value="">Blocked and unblocked</option>
@@ -347,7 +351,7 @@ export default function AttendancePage() {
       ) : dialerTab ? (
         <DialerRunsTab filters={filters} setParam={setParam} />
       ) : callsTab ? (
-        <CallProofsTab filters={{ ...filters, kind: query.kind }} setParam={setParam} />
+        <CallProofsTab filters={{ ...filters, kind: query.kind, ...Object.fromEntries(CALL_PROOF_FILTER_KEYS.map((k) => [k, query[k]])) }} setParam={setParam} />
       ) : entriesTab ? (
         <DataTable
           columns={entryColumns}
