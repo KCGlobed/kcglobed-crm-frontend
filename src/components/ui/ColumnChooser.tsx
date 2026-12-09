@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Columns3, Lock, RotateCcw } from 'lucide-react'
+import { ArrowDown, ArrowUp, Columns3, LayoutGrid, Lock, RotateCcw } from 'lucide-react'
 import { Button } from './Button'
 import { Checkbox } from './fields'
 import { cn } from '../../lib/utils'
@@ -13,10 +13,12 @@ interface ColumnChooserProps {
   onToggle: (key: string) => void
   onMove: (key: string, by: -1 | 1) => void
   onReset: () => void
+  /** a square grid-icon button instead of "Columns n/m" (the count moves to its tooltip; a dot when some are hidden) */
+  iconOnly?: boolean
 }
 
 /** "Columns" menu: tick to show/hide a table column, arrows to reorder. */
-export function ColumnChooser({ columns, order, isVisible, locked = [], onToggle, onMove, onReset }: ColumnChooserProps) {
+export function ColumnChooser({ columns, order, isVisible, locked = [], onToggle, onMove, onReset, iconOnly }: ColumnChooserProps) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const labels = new Map(columns.map((c) => [c.key, c.label]))
@@ -36,12 +38,30 @@ export function ColumnChooser({ columns, order, isVisible, locked = [], onToggle
 
   return (
     <div ref={ref} className="relative">
-      <Button variant="outline" size="sm" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}>
-        <Columns3 className="h-3.5 w-3.5" /> Columns
-        <span className="rounded bg-slate-100 px-1 text-[10px] tabular-nums text-slate-600">
-          {shown}/{order.length}
-        </span>
-      </Button>
+      {iconOnly ? (
+        <Button
+          variant="outline"
+          size="icon"
+          className="relative"
+          aria-label="Columns"
+          title={`Columns · ${shown} of ${order.length} shown`}
+          aria-expanded={open}
+          aria-haspopup="true"
+          onClick={() => setOpen((o) => !o)}
+        >
+          <LayoutGrid className="h-4 w-4" />
+          {shown < order.length && (
+            <span aria-hidden className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-brand-600 ring-2 ring-white" />
+          )}
+        </Button>
+      ) : (
+        <Button variant="outline" size="sm" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)}>
+          <Columns3 className="h-3.5 w-3.5" /> Columns
+          <span className="rounded bg-slate-100 px-1 text-[10px] tabular-nums text-slate-600">
+            {shown}/{order.length}
+          </span>
+        </Button>
+      )}
       {open && (
         <div className="absolute right-0 z-30 mt-1 w-72 rounded-xl border border-slate-200 bg-white shadow-xl">
           <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
-import { Download, Plus, Send, Upload, UserPlus, X } from 'lucide-react'
+import { Check, ChevronDown, Download, Plus, Search, Send, Upload, UserPlus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useCpAssignMutation, useCpLeadsQuery, useCpMetaQuery, useCpStageCountsQuery, cpExportPath } from '../../services/consultantsApi'
 import { useCurrentUser } from '../../app/hooks'
@@ -440,6 +440,8 @@ export default function CpLeadsPage() {
       </div>
 
       <FilterBar
+        // the grid icon (and Clear All) sit on the first row of filters, not centred between two rows
+        className="lg:items-start"
         end={
           <>
             {hasFilters && (
@@ -455,91 +457,63 @@ export default function CpLeadsPage() {
               onToggle={columnPrefs.toggle}
               onMove={columnPrefs.move}
               onReset={columnPrefs.reset}
+              iconOnly
             />
           </>
         }
       >
         <SearchInput
-          className="w-full sm:w-72"
+          className="w-full sm:w-72 [&_input]:!h-8 [&_input]:!py-0 [&_input]:text-xs"
           value={params.get('search') ?? ''}
           onSearch={(v) => setParam('search', v.trim() || undefined)}
           placeholder="Search name, firm, mobile, email, ID…"
         />
         {chosenStage && chosenStage.subStages.length > 0 && (
-          <Select
-            aria-label="Sub-stage"
-            className="!h-8 !w-auto !py-0 text-xs"
+          <FilterMenu
+            label="Sub-stage"
             value={params.get('subStage') ?? ''}
-            onChange={(e) => setParam('subStage', e.target.value || undefined)}
-          >
-            <option value="">All sub-stages</option>
-            {chosenStage.subStages.map((sub) => (
-              <option key={sub._id} value={sub._id}>
-                {sub.name}
-              </option>
-            ))}
-          </Select>
+            onChange={(v) => setParam('subStage', v || undefined)}
+            options={[{ value: '', label: 'All sub-stages' }, ...chosenStage.subStages.map((sub) => ({ value: sub._id, label: sub.name }))]}
+          />
         )}
         {showOwnerFilter && (
-          <Select
-            aria-label="Owner"
-            className="!h-8 !w-auto !py-0 text-xs"
+          <FilterMenu
+            label="Owner"
             value={params.get('owner') ?? ''}
-            onChange={(e) => setParam('owner', e.target.value || undefined)}
-          >
-            <option value="">All owners</option>
-            <option value="me">Me</option>
-            <option value="unassigned">Unassigned</option>
-            {owners.map((o) => (
-              <option key={o._id} value={o._id}>
-                {o.name}
-              </option>
-            ))}
-          </Select>
+            onChange={(v) => setParam('owner', v || undefined)}
+            options={[
+              { value: '', label: 'All owners' },
+              { value: 'me', label: 'Me' },
+              { value: 'unassigned', label: 'Unassigned' },
+              ...owners.map((o) => ({ value: o._id, label: o.name })),
+            ]}
+          />
         )}
-        <Select
-          aria-label="Source"
-          className="!h-8 !w-auto !py-0 text-xs"
+        <FilterMenu
+          label="Source"
           value={params.get('source') ?? ''}
-          onChange={(e) => setParam('source', e.target.value || undefined)}
-        >
-          <option value="">All sources</option>
-          {sources.map((s) => (
-            <option key={s._id} value={s._id}>
-              {s.name}
-            </option>
-          ))}
-        </Select>
-        <Select
-          aria-label="Follow-up"
-          className="!h-8 !w-auto !py-0 text-xs"
+          onChange={(v) => setParam('source', v || undefined)}
+          options={[{ value: '', label: 'All sources' }, ...sources.map((s) => ({ value: s._id, label: s.name }))]}
+        />
+        <FilterMenu
+          label="Follow-up"
           value={params.get('followUp') ?? ''}
-          onChange={(e) => setParam('followUp', e.target.value || undefined)}
-        >
-          <option value="">Any follow-up</option>
-          {FOLLOW_UPS.map((f) => (
-            <option key={f.value} value={f.value}>
-              {f.label}
-            </option>
-          ))}
-        </Select>
+          onChange={(v) => setParam('followUp', v || undefined)}
+          options={[{ value: '', label: 'Any follow-up' }, ...FOLLOW_UPS]}
+        />
         {ADDITIONAL_FILTERS.map((f) => (
-          <Select
+          <FilterMenu
             key={f.key}
-            aria-label={f.label}
-            data-testid={`cp-filter-${f.key}`}
-            className="!h-8 !w-auto !py-0 text-xs"
+            label={f.label}
+            testId={`cp-filter-${f.key}`}
             value={params.get(f.key) ?? ''}
-            onChange={(e) => setParam(f.key, e.target.value || undefined)}
-          >
-            <option value="">{f.all}</option>
-            {(meta?.data[f.options] ?? []).map((o) => (
-              <option key={o} value={o}>
-                {o}
-              </option>
-            ))}
-            <option value="none">Not set</option>
-          </Select>
+            onChange={(v) => setParam(f.key, v || undefined)}
+            options={[
+              { value: '', label: f.all },
+              ...(meta?.data[f.options] ?? []).map((o) => ({ value: o, label: o })),
+              { value: 'none', label: 'Not set' },
+            ]}
+          />
         ))}
         <DateRangeFilter from={params.get('createdFrom') ?? ''} to={params.get('createdTo') ?? ''} onChange={setCreated} />
       </FilterBar>
@@ -664,5 +638,100 @@ export default function CpLeadsPage() {
         />
       )}
     </>
+  )
+}
+
+/** a filter menu with more options than this gets a search box */
+const MENU_SEARCH_FROM = 8
+
+/**
+ * A filter in the student Leads filter-bar look: a button as wide as its text (the chevron right after it) and as
+ * high as the bar's other buttons, opening a list to pick one option. The first option is "all" (value '');
+ * any other choice shows the button in the brand colour.
+ */
+function FilterMenu({
+  label,
+  value,
+  onChange,
+  options,
+  testId,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  options: readonly { value: string; label: string }[]
+  testId?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const current = options.find((o) => o.value === value) ?? options[0]
+  const active = !!value && current?.value === value
+  const term = search.trim().toLowerCase()
+  const shown = term ? options.filter((o) => o.label.toLowerCase().includes(term)) : options
+  const close = () => {
+    setOpen(false)
+    setSearch('')
+  }
+  return (
+    <div className="relative" onKeyDown={(e) => e.key === 'Escape' && close()}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        data-testid={testId}
+        title={label}
+        onClick={() => (open ? close() : setOpen(true))}
+        className={cn(
+          'inline-flex h-8 max-w-56 cursor-pointer items-center gap-1 rounded-lg border bg-white px-2.5 text-xs shadow-sm transition-colors',
+          active ? 'border-brand-400 font-medium text-brand-700' : 'border-slate-300 text-slate-700 hover:border-slate-400'
+        )}
+      >
+        <span className="truncate">{current?.label}</span>
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={close} />
+          <div className="absolute left-0 top-full z-50 mt-1.5 w-56 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+            {options.length > MENU_SEARCH_FROM && (
+              <div className="relative mb-1">
+                <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  autoFocus
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={`Search ${label.toLowerCase()}…`}
+                  aria-label={`Search ${label.toLowerCase()}`}
+                  className="h-8 w-full rounded-lg border border-slate-200 pl-7 pr-2 text-xs focus:border-brand-400 focus:outline-none"
+                />
+              </div>
+            )}
+            <div role="listbox" aria-label={label} className="max-h-64 overflow-y-auto">
+              {shown.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="option"
+                  aria-selected={o.value === value}
+                  onClick={() => {
+                    onChange(o.value)
+                    close()
+                  }}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-slate-50',
+                    o.value === value ? 'font-medium text-brand-700' : 'text-slate-700'
+                  )}
+                >
+                  <span className="truncate">{o.label}</span>
+                  {o.value === value && <Check className="h-3.5 w-3.5 shrink-0" />}
+                </button>
+              ))}
+              {!shown.length && <p className="px-2.5 py-1.5 text-xs text-slate-400">No match</p>}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
   )
 }
