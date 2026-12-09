@@ -21,7 +21,7 @@ import { Button } from '../../components/ui/Button'
 import { ConfirmDialog, EmptyState, ErrorState, Skeleton } from '../../components/ui/feedback'
 import { Checkbox, FormField, Input, Select } from '../../components/ui/fields'
 import { Modal } from '../../components/ui/Modal'
-import { dltVariableCount } from '../../lib/smsTemplate'
+import { dltMarkers, dltVariableCount } from '../../lib/smsTemplate'
 import { sendOptionLabel, waVariableCount } from '../../lib/whatsappFormat'
 import { formatDateTime, parseApiError } from '../../lib/utils'
 import { DltVariableFields } from '../leads/DltVariableFields'
@@ -314,6 +314,7 @@ function AutomationForm({ automation, onClose }: { automation: CpAutomation | nu
             customText={channel !== 'sms'}
             leadFields={fields}
             savedTexts={options?.savedTexts ?? []}
+            markers={channel === 'sms' ? dltMarkers(templates.find((x) => x._id === template)?.body) : undefined}
           />
         )}
         <FormField label="Send" error={errors.delayMinutes} hint="0 = straight away; up to 30 days later">

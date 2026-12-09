@@ -34,6 +34,7 @@ import { searchRank } from '../../../lib/search'
 import { Highlight } from '../../../components/ui/Highlight'
 import type { CampaignRow, MessageTemplate, TemplateUse } from '../../../types/models'
 import { TEMPLATE_USES, placeholdersFor, templateUseLabel } from '../../../lib/templateUse'
+import { DLT_VARIABLES } from '../../../lib/smsTemplate'
 import { AutomationsTab } from './AutomationsTab'
 import { MetricCell, ReasonBreakdown } from './deliveryMetrics'
 import { REASON_STATUS_LABELS, STATUS_COLUMNS, metricsOf } from './deliveryStatus'
@@ -80,6 +81,7 @@ function TemplateDrawer({ template, onClose }: { template?: MessageTemplate; onC
   }
 
   const insert = (p: string) => setBody((b) => `${b}{${p}}`)
+  const [showVars, setShowVars] = useState(false)
 
   return (
     <Drawer
@@ -152,16 +154,56 @@ function TemplateDrawer({ template, onClose }: { template?: MessageTemplate; onC
               {`{${p}}`}
             </button>
           ))}
-          {channel === 'sms' && (
-            <button type="button" onClick={() => setBody((b) => `${b}{#var#}`)} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-700 hover:bg-brand-50">
-              {'{#var#}'}
-            </button>
-          )}
-          <span>
-            · a missing value is removed, never sent raw
-            {channel === 'sms' && ' · {#var#} is a DLT variable typed when sending (max 30 characters)'}
-          </span>
+          <span>· a missing value is removed, never sent raw</span>
         </div>
+        {channel === 'sms' && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 text-[11px] text-slate-500">
+            <div className="flex flex-wrap items-center gap-1">
+              DLT variables:
+              {Object.values(DLT_VARIABLES).map((v) => (
+                <button
+                  key={v.tag}
+                  type="button"
+                  title={`${v.label} · ${v.purpose} · max ${v.min > 1 ? `${v.min}–` : ''}${v.max} characters`}
+                  onClick={() => setBody((b) => `${b}{#${v.tag}#}`)}
+                  className="rounded bg-white px-1.5 py-0.5 font-mono text-slate-700 ring-1 ring-slate-200 hover:bg-brand-50"
+                >
+                  {`{#${v.tag}#}`}
+                </button>
+              ))}
+              <span>· use the tag the template was approved with on the DLT portal; values are typed when sending</span>
+              <button type="button" onClick={() => setShowVars((o) => !o)} className="ml-auto font-medium text-brand-700 hover:underline">
+                {showVars ? 'Hide details' : 'What does each tag take?'}
+              </button>
+            </div>
+            {showVars && (
+              <div className="mt-2 overflow-x-auto rounded-md border border-slate-200 bg-white">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="px-2.5 py-1.5 font-semibold">Variable tag</th>
+                      <th className="px-2.5 py-1.5 font-semibold">Purpose / usage</th>
+                      <th className="px-2.5 py-1.5 font-semibold">Sample template</th>
+                      <th className="px-2.5 py-1.5 text-right font-semibold">Max length</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-slate-600">
+                    {Object.values(DLT_VARIABLES).map((v) => (
+                      <tr key={v.tag}>
+                        <td className="whitespace-nowrap px-2.5 py-1.5 font-mono text-slate-800">{`{#${v.tag}#}`}</td>
+                        <td className="px-2.5 py-1.5">
+                          <span className="font-medium text-slate-700">{v.label}</span> — {v.purpose}
+                        </td>
+                        <td className="px-2.5 py-1.5">{v.sample}</td>
+                        <td className="whitespace-nowrap px-2.5 py-1.5 text-right tabular-nums">{v.min > 1 ? `${v.min} – ${v.max}` : v.max}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
         <FormField
           label={channel === 'sms' ? 'SMS text (must match the DLT-approved format)' : 'Email body'}
           required

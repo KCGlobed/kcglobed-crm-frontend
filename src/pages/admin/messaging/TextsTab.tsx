@@ -7,7 +7,7 @@ import { Button } from '../../../components/ui/Button'
 import { Checkbox, FormField, Input } from '../../../components/ui/fields'
 import { Modal } from '../../../components/ui/Modal'
 import { EmptyState, Skeleton } from '../../../components/ui/feedback'
-import { DLT_VAR_MAX } from '../../../lib/smsTemplate'
+import { SAVED_TEXT_MAX } from '../../../lib/smsTemplate'
 import { formatDateTime, parseApiError } from '../../../lib/utils'
 import type { SavedText } from '../../../types/models'
 
@@ -19,7 +19,7 @@ function TextModal({ entry, onClose }: { entry?: SavedText; onClose: () => void 
   const [text, setText] = useState(entry?.text ?? '')
   const [active, setActive] = useState(entry?.isActive ?? true)
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const tooLong = text.trim().length > DLT_VAR_MAX
+  const tooLong = text.trim().length > SAVED_TEXT_MAX
 
   const onSave = async () => {
     try {
@@ -57,8 +57,8 @@ function TextModal({ entry, onClose }: { entry?: SavedText; onClose: () => void 
         <FormField
           label="Text"
           required
-          error={errors.text ?? (tooLong ? `At most ${DLT_VAR_MAX} characters (DLT rule for a variable) — for a web address use a short link` : undefined)}
-          hint={`A short link, a date, a venue… one line · ${text.trim().length}/${DLT_VAR_MAX} characters`}
+          error={errors.text ?? (tooLong ? `At most ${SAVED_TEXT_MAX} characters (the longest DLT variable, a link)` : undefined)}
+          hint={`A link, a date, a venue… one line · ${text.trim().length}/${SAVED_TEXT_MAX} characters · it must also fit the variable it fills ({#var#} 30, {#urg#} link 120 …)`}
         >
           <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="https://gcc.sc/apply" />
         </FormField>
@@ -92,7 +92,7 @@ export function TextsTab() {
     <>
       <div className="mb-3 flex items-center justify-between gap-3">
         <p className="text-xs text-slate-500">
-          When sending, a variable's source can be "Saved text"; the chosen text goes out as the variable's value (max {DLT_VAR_MAX} characters, DLT rule).
+          When sending, a variable's source can be "Saved text"; the chosen text goes out as the variable's value and must fit that variable's DLT tag ({'{#var#}'} 30 characters, {'{#urg#}'} / {'{#urn#}'} links 120 …).
         </p>
         <Button size="sm" onClick={() => setEditing('new')}>
           <Plus className="h-3.5 w-3.5" /> New text
@@ -128,7 +128,7 @@ export function TextsTab() {
                     ) : (
                       s.text
                     )}{' '}
-                    <span className="text-slate-400">· {s.text.length}/{DLT_VAR_MAX}</span>
+                    <span className="text-slate-400">· {s.text.length}/{SAVED_TEXT_MAX}</span>
                   </td>
                   <td className="px-4 py-2">
                     <Badge tone={s.isActive ? 'green' : 'slate'}>{s.isActive ? 'Active' : 'Inactive'}</Badge>

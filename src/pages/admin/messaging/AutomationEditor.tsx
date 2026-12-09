@@ -15,6 +15,7 @@ import {
 } from '../../../services/messagingApi'
 import type { AutomationBody, AutomationRow, FilterCondition } from '../../../types/models'
 import { DltVariableFields } from '../../leads/DltVariableFields'
+import { dltMarkers, variableErrors } from '../../../lib/smsTemplate'
 import { LeadFilterPanel } from '../../leads/LeadFilterPanel'
 import { DELAY_UNITS, joinDelay, splitDelay } from './automationTime'
 import { CHANNEL_LABEL, STARTERS, WEEKDAY_LABELS, describeCondition, ruleSentence, suggestName, type Channel, type Recurrence, type Starter } from './automationText'
@@ -222,9 +223,8 @@ export function AutomationEditor({ automation, onClose }: { automation?: Automat
     }
     if (s === 1) {
       if (!template) local.template = `Choose a${channel === 'email' ? 'n' : ''} ${CHANNEL_LABEL[channel]} template`
-      slots.forEach((v, i) => {
-        if (!v.trim()) local[`variables.${i}`] = `Value ${i + 1} is needed`
-      })
+      // required, and an SMS value typed here must fit its DLT tag ({#num#} digits only …)
+      Object.assign(local, variableErrors(slots, chosen?.body ?? '', channel))
     }
     if (s === 2 && !name.trim()) local.name = 'Give the automation a name'
     return local
@@ -481,7 +481,7 @@ export function AutomationEditor({ automation, onClose }: { automation?: Automat
                   ))}
                 </Select>
               </FormField>
-              <DltVariableFields variables={slots} errors={errors} onChange={setVariable} perRecipient />
+              <DltVariableFields variables={slots} errors={errors} onChange={setVariable} perRecipient markers={channel === 'sms' ? dltMarkers(chosen?.body) : undefined} />
               {chosen && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">{channel === 'email' ? `Subject: ${chosen.subject ?? ''}` : 'Message'}</p>

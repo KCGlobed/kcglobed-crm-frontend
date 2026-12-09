@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useListSavedTextsQuery, useMessagingOptionsQuery } from '../../services/messagingApi'
 import { FormField, Input, Select } from '../../components/ui/fields'
-import { DLT_VAR_MAX, LEAD_FIELD_LABELS, leadFieldOf, leadFieldToken } from '../../lib/smsTemplate'
+import { DLT_VAR_MAX, LEAD_FIELD_LABELS, dltVariable, leadFieldOf, leadFieldToken, type DltTag } from '../../lib/smsTemplate'
 import type { SavedText } from '../../types/models'
 
 /** Source dropdown value for "a saved text" (never stored: the chosen entry's text is the variable's value). */
@@ -21,6 +21,7 @@ export function DltVariableFields({
   customText = true,
   leadFields,
   savedTexts,
+  markers,
 }: {
   variables: string[]
   errors: Record<string, string>
@@ -33,6 +34,8 @@ export function DltVariableFields({
   leadFields?: { value: string; label: string }[]
   /** the saved texts, when the caller already has them (Channel Partners users may not open Communication) */
   savedTexts?: SavedText[]
+  /** SMS: the template's DLT tags in order (dltMarkers): each row says what its tag takes and limits the typed text */
+  markers?: DltTag[]
 }) {
   const { data: options } = useMessagingOptionsQuery(undefined, { skip: !!leadFields })
   const { data: savedData } = useListSavedTextsQuery({ active: true }, { skip: !!savedTexts })
@@ -52,16 +55,19 @@ export function DltVariableFields({
           setTextMode((m) => ({ ...m, [i]: next === TEXT_SOURCE }))
           onChange(i, next && next !== TEXT_SOURCE ? leadFieldToken(next) : '')
         }
+        const rule = markers ? dltVariable(markers[i] ?? 'var') : null
         return (
           <FormField
             key={i}
-            label={`Variable ${i + 1}`}
+            label={rule ? `Variable ${i + 1} · ${rule.label} {#${rule.tag}#}` : `Variable ${i + 1}`}
             required
             error={errors[`variables.${i}`]}
             hint={
-              i === 0
-                ? `Fills the template's variables in order${perRecipient ? ', for every recipient' : ''}${customText ? ` · typed text max ${DLT_VAR_MAX} characters` : ''}`
-                : undefined
+              rule
+                ? `${rule.purpose} · max ${rule.max} characters${i === 0 && perRecipient ? ' · lead fields are filled for every recipient' : ''}`
+                : i === 0
+                  ? `Fills the template's variables in order${perRecipient ? ', for every recipient' : ''}${customText ? ` · typed text max ${DLT_VAR_MAX} characters` : ''}`
+                  : undefined
             }
           >
             <div className="space-y-1.5">
@@ -92,8 +98,9 @@ export function DltVariableFields({
               {customText && source === '' && (
                 <Input
                   value={value}
-                  maxLength={DLT_VAR_MAX}
-                  placeholder="Text to send"
+                  maxLength={rule?.max ?? DLT_VAR_MAX}
+                  inputMode={rule?.inputMode}
+                  placeholder={rule?.placeholder ?? 'Text to send'}
                   aria-label={`Variable ${i + 1} text`}
                   aria-invalid={!!errors[`variables.${i}`]}
                   onChange={(e) => onChange(i, e.target.value)}
