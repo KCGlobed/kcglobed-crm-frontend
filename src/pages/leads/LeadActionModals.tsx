@@ -14,7 +14,7 @@ import { parseApiError } from '../../lib/utils'
 import { EmailEditor } from '../../components/email/EmailEditor'
 import { EmailPreview } from '../../components/email/EmailPreview'
 import { AttachmentList } from '../../components/email/AttachmentList'
-import { DLT_VAR_MAX, LEAD_FIELD_LABELS, fillTemplateVariables, leadFieldOf, resolveDltVariables } from '../../lib/smsTemplate'
+import { LEAD_FIELD_LABELS, dltMarkers, fillTemplateVariables, leadFieldOf, resolveDltVariables, variableErrors } from '../../lib/smsTemplate'
 import { sendOptionLabel, waSendable } from '../../lib/whatsappFormat'
 import { WhatsAppTemplateMessage } from '../../components/whatsapp/TemplatePreview'
 import type { Lead, MessageAsset, MessagePreview } from '../../types/models'
@@ -138,7 +138,9 @@ export function SendMessageModal({ lead, channel, onClose }: { lead: Lead; chann
   const whenText = when ? new Date(when).toLocaleString() : ''
   const label = channel === 'sms' ? 'SMS' : channel === 'whatsapp' ? 'WhatsApp' : 'Email'
   const templated = channel !== 'email' // SMS and WhatsApp: the approved text is fixed, values fill its markers
-  const smsText = shown ? fillTemplateVariables(shown.body, resolveDltVariables(variables, shown.leadValues), channel) : ''
+  // SMS: the template's DLT tags ({#num#}, {#urg#} …) in order, each with its own rule
+  const tags = channel === 'sms' && shown ? dltMarkers(shown.body) : undefined
+  const smsText = shown ? fillTemplateVariables(shown.body, resolveDltVariables(variables, shown.leadValues, tags), channel) : ''
 
   const choose = async (id: string) => {
     setTemplate(id)
@@ -168,13 +170,14 @@ export function SendMessageModal({ lead, channel, onClose }: { lead: Lead; chann
 
   /** SMS: check the typed values, then show the final text for confirmation. */
   const review = () => {
-    const local: Record<string, string> = {}
-    const resolved = resolveDltVariables(variables, shown?.leadValues)
+    const local: Record<string, string> = variableErrors(variables, shown?.body ?? '', channel)
+    const resolved = resolveDltVariables(variables, shown?.leadValues, tags)
     variables.forEach((v, i) => {
       const field = leadFieldOf(v)
-      if (field && !resolved[i]) local[`variables.${i}`] = `This lead has no ${LEAD_FIELD_LABELS[field] ?? field}`
-      else if (!v.trim()) local[`variables.${i}`] = `Variable ${i + 1} is required`
-      else if (!field && v.trim().length > DLT_VAR_MAX) local[`variables.${i}`] = `At most ${DLT_VAR_MAX} characters (DLT rule)`
+      if (field && !resolved[i])
+        local[`variables.${i}`] = shown?.leadValues?.[field]
+          ? `This lead's ${LEAD_FIELD_LABELS[field] ?? field} does not fit {#${tags?.[i] ?? 'var'}#}`
+          : `This lead has no ${LEAD_FIELD_LABELS[field] ?? field}`
     })
     if (Object.keys(local).length) return setErrors(local)
     setReviewing(true)
@@ -287,7 +290,7 @@ export function SendMessageModal({ lead, channel, onClose }: { lead: Lead; chann
           </label>
         )}
         {shown && templated && !reviewing && (
-          <DltVariableFields variables={variables} errors={errors} onChange={setVariable} customText={channel !== 'sms'} />
+          <DltVariableFields variables={variables} errors={errors} onChange={setVariable} customText={channel !== 'sms'} markers={tags} />
         )}
         {shown && templated && (
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">

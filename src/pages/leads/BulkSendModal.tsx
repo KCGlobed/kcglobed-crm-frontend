@@ -7,7 +7,7 @@ import { FormField, Input, Select } from '../../components/ui/fields'
 import { parseApiError } from '../../lib/utils'
 import { EmailPreview } from '../../components/email/EmailPreview'
 import { AttachmentList } from '../../components/email/AttachmentList'
-import { DLT_VAR_MAX, LEAD_FIELD_LABELS, fillTemplateVariables, leadFieldOf } from '../../lib/smsTemplate'
+import { LEAD_FIELD_LABELS, dltMarkers, fillTemplateVariables, leadFieldOf, variableErrors } from '../../lib/smsTemplate'
 import { sendOptionLabel, waSendable } from '../../lib/whatsappFormat'
 import { WhatsAppTemplateMessage } from '../../components/whatsapp/TemplatePreview'
 import type { CampaignPreview } from '../../types/models'
@@ -76,12 +76,8 @@ export function BulkSendModal({
   }
 
   const review = async () => {
-    const local: Record<string, string> = {}
-    variables.forEach((v, i) => {
-      if (leadFieldOf(v)) return // filled per recipient on the server
-      if (!v.trim()) local[`variables.${i}`] = `Variable ${i + 1} is required`
-      else if (v.trim().length > DLT_VAR_MAX) local[`variables.${i}`] = `At most ${DLT_VAR_MAX} characters (DLT rule)`
-    })
+    // a lead field is filled (and checked against its tag) per recipient on the server
+    const local: Record<string, string> = variableErrors(variables, chosen?.body ?? '', channel)
     if (Object.keys(local).length) return setErrors(local)
     try {
       setPreview((await create(body(true)).unwrap()).data)
@@ -178,7 +174,7 @@ export function BulkSendModal({
               ))}
             </Select>
           </FormField>
-          <DltVariableFields variables={variables} errors={errors} onChange={setVariable} perRecipient />
+          <DltVariableFields variables={variables} errors={errors} onChange={setVariable} perRecipient markers={channel === 'sms' ? dltMarkers(chosen?.body) : undefined} />
           {chosen && (
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
               <p className="mb-1 text-[11px] text-slate-500">

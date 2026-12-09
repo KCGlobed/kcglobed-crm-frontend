@@ -6,7 +6,7 @@ import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
 import { Checkbox, FormField, Input, Select } from '../../components/ui/fields'
 import { EmailPreview } from '../../components/email/EmailPreview'
-import { dltVariableCount } from '../../lib/smsTemplate'
+import { dltMarkers, dltVariableCount, variableErrors } from '../../lib/smsTemplate'
 import { sendOptionLabel, waVariableCount } from '../../lib/whatsappFormat'
 import { parseApiError } from '../../lib/utils'
 import { DltVariableFields } from '../leads/DltVariableFields'
@@ -64,10 +64,8 @@ export function CpBulkSendModal({ audience, who, onClose }: { audience: CpBulkAu
   })
 
   const onCheck = async () => {
-    const local: Record<string, string> = {}
-    variables.forEach((v, i) => {
-      if (!v.trim()) local[`variables.${i}`] = `Variable ${i + 1} is required`
-    })
+    // a lead field is filled (and checked against its DLT tag) per recipient on the server
+    const local: Record<string, string> = variableErrors(variables, templates.find((x) => x._id === template)?.body ?? '', channel)
     if (Object.keys(local).length) return setErrors(local)
     try {
       const res = await check(body()).unwrap()
@@ -163,6 +161,7 @@ export function CpBulkSendModal({ audience, who, onClose }: { audience: CpBulkAu
                 customText={channel !== 'sms'}
                 leadFields={fields}
                 savedTexts={options?.savedTexts ?? []}
+                markers={channel === 'sms' ? dltMarkers(templates.find((x) => x._id === template)?.body) : undefined}
               />
             )}
             <FormField label="Name" hint="Shown in Bulk sends; left empty, the channel, template and time name it">

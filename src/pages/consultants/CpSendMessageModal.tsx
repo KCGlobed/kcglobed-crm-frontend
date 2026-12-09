@@ -9,7 +9,7 @@ import { EmailEditor } from '../../components/email/EmailEditor'
 import { EmailPreview } from '../../components/email/EmailPreview'
 import { AttachmentList } from '../../components/email/AttachmentList'
 import { WhatsAppTemplateMessage } from '../../components/whatsapp/TemplatePreview'
-import { DLT_VAR_MAX, fillTemplateVariables, leadFieldOf, resolveDltVariables } from '../../lib/smsTemplate'
+import { dltMarkers, fillTemplateVariables, leadFieldOf, resolveDltVariables, variableErrors } from '../../lib/smsTemplate'
 import { sendOptionLabel } from '../../lib/whatsappFormat'
 import { parseApiError } from '../../lib/utils'
 import { DltVariableFields } from '../leads/DltVariableFields'
@@ -52,7 +52,8 @@ export function CpSendMessageModal({ lead, channel, onClose }: { lead: CpLeadDet
   const templates = options?.templates.filter((t) => t.channel === channel) ?? []
   const fields = options?.fields.map((f) => ({ value: f.key, label: f.label })) ?? []
   const fieldLabel = (key: string) => fields.find((f) => f.value === key)?.label ?? key
-  const text = shown ? fillTemplateVariables(shown.body, resolveDltVariables(variables, options?.leadValues), channel) : ''
+  const tags = channel === 'sms' && shown ? dltMarkers(shown.body) : undefined
+  const text = shown ? fillTemplateVariables(shown.body, resolveDltVariables(variables, options?.leadValues, tags), channel) : ''
   const chosenMb = (options?.documents ?? []).filter((d) => documents.includes(d._id)).reduce((sum, d) => sum + d.size, 0) / (1024 * 1024)
 
   const choose = async (id: string) => {
@@ -82,13 +83,14 @@ export function CpSendMessageModal({ lead, channel, onClose }: { lead: CpLeadDet
 
   /** SMS / WhatsApp: check the values, then show the final text for confirmation. */
   const review = () => {
-    const local: Record<string, string> = {}
-    const resolved = resolveDltVariables(variables, options?.leadValues)
+    const local: Record<string, string> = variableErrors(variables, shown?.body ?? '', channel)
+    const resolved = resolveDltVariables(variables, options?.leadValues, tags)
     variables.forEach((v, i) => {
       const field = leadFieldOf(v)
-      if (field && !resolved[i]) local[`variables.${i}`] = `This lead has no ${fieldLabel(field)}`
-      else if (!v.trim()) local[`variables.${i}`] = `Variable ${i + 1} is required`
-      else if (!field && v.trim().length > DLT_VAR_MAX) local[`variables.${i}`] = `At most ${DLT_VAR_MAX} characters (DLT rule)`
+      if (field && !resolved[i])
+        local[`variables.${i}`] = options?.leadValues?.[field]
+          ? `This lead's ${fieldLabel(field)} does not fit {#${tags?.[i] ?? 'var'}#}`
+          : `This lead has no ${fieldLabel(field)}`
     })
     if (Object.keys(local).length) return setErrors(local)
     setReviewing(true)
@@ -226,6 +228,7 @@ export function CpSendMessageModal({ lead, channel, onClose }: { lead: CpLeadDet
             customText={channel !== 'sms'}
             leadFields={fields}
             savedTexts={options?.savedTexts ?? []}
+            markers={tags}
           />
         )}
         {shown && templated && (
