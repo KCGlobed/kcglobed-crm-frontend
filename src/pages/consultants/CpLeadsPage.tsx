@@ -8,7 +8,10 @@ import { useCurrentUser } from '../../app/hooks'
 import { can } from '../../constants/permissions'
 import { DataTable, type Column } from '../../components/ui/DataTable'
 import { FilterBar, PageHeader, SearchInput } from '../../components/ui/misc'
+import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
+import { ColumnChooser } from '../../components/ui/ColumnChooser'
+import { useColumnPrefs } from '../../hooks/useColumnPrefs'
 import { DateRangeFilter } from '../../components/ui/DateRangeFilter'
 import { Checkbox, Select } from '../../components/ui/fields'
 import { authorizedDownload } from '../../lib/download'
@@ -23,7 +26,22 @@ import { CpTargetBanner } from './CpTargetBanner'
 /** URL params that are paging / sorting, not filters */
 const LIST_KEYS = ['page', 'page_size', 'sort_by', 'sort_order']
 /** `target`: the leads behind a Target Manager number (its name rides along as `target_label`, for the chip only) */
-const FILTER_KEYS = ['search', 'stage', 'subStage', 'source', 'owner', 'followUp', 'createdFrom', 'createdTo', 'target'] as const
+const FILTER_KEYS = [
+  'search', 'stage', 'subStage', 'source', 'owner', 'followUp', 'createdFrom', 'createdTo', 'target',
+  'partnerStatus', 'financeType', 'partnerCategory',
+] as const
+/** Additional Details filters: one of the dropdown's values, or `none` (Not set) */
+const ADDITIONAL_FILTERS = [
+  { key: 'partnerStatus', all: 'All partner statuses', label: 'Partner Current Status', options: 'partnerStatuses' },
+  { key: 'financeType', all: 'All finance types', label: 'Finance Type', options: 'financeTypes' },
+  { key: 'partnerCategory', all: 'All categories', label: 'Partner Category', options: 'partnerCategories' },
+] as const
+/** the table's columns, in their default order; all shown until a user changes the layout (Columns) */
+const COLUMN_KEYS = [
+  'leadNo', 'name', 'mobile', 'city', 'source', 'stage', 'owner', 'partnerStatus', 'financeType', 'partnerCategory',
+  'nextFollowUpAt', 'attempts', 'lastActivityAt', 'createdAt',
+]
+const LOCKED_COLUMNS = ['leadNo', 'name']
 const SORT_KEYS: NonNullable<CpLeadListParams['sort_by']>[] = ['createdAt', 'nextFollowUpAt', 'lastActivityAt', 'name', 'leadNo']
 const FOLLOW_UPS = [
   { value: 'overdue', label: 'Overdue' },
@@ -53,6 +71,12 @@ export default function CpLeadsPage() {
   const [selected, setSelected] = useState<string[]>([])
   const [assignTo, setAssignTo] = useState('')
   const [assign, { isLoading: assigning }] = useCpAssignMutation()
+  // which columns show and in what order: per user, in this browser (Columns)
+  const columnPrefs = useColumnPrefs(`crm.cp-leads.columns.v1.${user?._id ?? 'anon'}`, {
+    allKeys: COLUMN_KEYS,
+    defaultVisible: COLUMN_KEYS,
+    locked: LOCKED_COLUMNS,
+  })
 
   // filters straight from the URL, so a link, refresh or Back keeps them
   const filters = useMemo(() => {
@@ -205,8 +229,7 @@ export default function CpLeadsPage() {
       </span>
     ),
   }
-  const columns: Column<CpLead>[] = [
-    ...(canSelect ? [selectColumn] : []),
+  const dataColumns: Column<CpLead>[] = [
     {
       key: 'leadNo',
       header: 'Lead No',
@@ -269,6 +292,31 @@ export default function CpLeadsPage() {
         l.owner ? <span className="text-xs text-slate-700">{l.owner.name}</span> : <span className="text-xs italic text-slate-400">Unassigned</span>,
     },
     {
+      key: 'partnerStatus',
+      header: 'Partner Current Status',
+      render: (l) =>
+        l.partnerStatus ? (
+          <Badge tone={l.partnerStatus === 'Active' ? 'green' : 'slate'} dot>
+            {l.partnerStatus}
+          </Badge>
+        ) : (
+          <span className="text-xs text-slate-400">—</span>
+        ),
+    },
+    {
+      key: 'financeType',
+      header: 'Finance Type',
+      render: (l) => <span className={cn('text-xs', l.financeType ? 'text-slate-700' : 'text-slate-400')}>{l.financeType ?? '—'}</span>,
+    },
+    {
+      key: 'partnerCategory',
+      header: 'Partner Category',
+      align: 'center',
+      render: (l) => (
+        <span className={cn('text-xs', l.partnerCategory ? 'font-semibold text-slate-700' : 'text-slate-400')}>{l.partnerCategory ?? '—'}</span>
+      ),
+    },
+    {
       key: 'nextFollowUpAt',
       header: 'Next Follow-up',
       sortable: true,
@@ -315,6 +363,10 @@ export default function CpLeadsPage() {
         </span>
       ),
     },
+  ]
+  const columns: Column<CpLead>[] = [
+    ...(canSelect ? [selectColumn] : []),
+    ...columnPrefs.visibleKeys.flatMap((key) => dataColumns.filter((c) => c.key === key)),
   ]
 
   const chip = (key: string, label: string, count: number | undefined, active: boolean, color?: string | null) => (
@@ -389,11 +441,22 @@ export default function CpLeadsPage() {
 
       <FilterBar
         end={
-          hasFilters ? (
-            <Button variant="ghost" size="sm" onClick={clearAll}>
-              <X className="h-3.5 w-3.5" /> Clear All
-            </Button>
-          ) : undefined
+          <>
+            {hasFilters && (
+              <Button variant="ghost" size="sm" onClick={clearAll}>
+                <X className="h-3.5 w-3.5" /> Clear All
+              </Button>
+            )}
+            <ColumnChooser
+              columns={dataColumns.map((c) => ({ key: c.key, label: c.header }))}
+              order={columnPrefs.order}
+              isVisible={columnPrefs.isVisible}
+              locked={LOCKED_COLUMNS}
+              onToggle={columnPrefs.toggle}
+              onMove={columnPrefs.move}
+              onReset={columnPrefs.reset}
+            />
+          </>
         }
       >
         <SearchInput
@@ -460,6 +523,24 @@ export default function CpLeadsPage() {
             </option>
           ))}
         </Select>
+        {ADDITIONAL_FILTERS.map((f) => (
+          <Select
+            key={f.key}
+            aria-label={f.label}
+            data-testid={`cp-filter-${f.key}`}
+            className="!h-8 !w-auto !py-0 text-xs"
+            value={params.get(f.key) ?? ''}
+            onChange={(e) => setParam(f.key, e.target.value || undefined)}
+          >
+            <option value="">{f.all}</option>
+            {(meta?.data[f.options] ?? []).map((o) => (
+              <option key={o} value={o}>
+                {o}
+              </option>
+            ))}
+            <option value="none">Not set</option>
+          </Select>
+        ))}
         <DateRangeFilter from={params.get('createdFrom') ?? ''} to={params.get('createdTo') ?? ''} onChange={setCreated} />
       </FilterBar>
 

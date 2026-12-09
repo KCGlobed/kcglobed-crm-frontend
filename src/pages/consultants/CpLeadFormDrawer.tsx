@@ -32,6 +32,9 @@ const schema = z.object({
   teamSize: z.string().trim().refine(validCount, 'A whole number, 0 or more'),
   studentsPerYear: z.string().trim().refine(validCount, 'A whole number, 0 or more'),
   website: z.string().trim().max(200, 'Max 200 characters'),
+  partnerStatus: z.string(),
+  financeType: z.string(),
+  partnerCategory: z.string(),
   source: z.string(),
   owner: z.string(),
   nextFollowUpAt: z.string().refine((v) => !v || new Date(v).getTime() > Date.now(), 'Pick a date and time in the future'),
@@ -44,11 +47,12 @@ const ERROR_FIELDS: Record<string, FieldName> = {
   name: 'name', mobile: 'mobile', email: 'email', altMobile: 'altMobile', firmName: 'firmName', city: 'city',
   state: 'state', businessType: 'businessType', teamSize: 'teamSize', studentsPerYear: 'studentsPerYear',
   website: 'website', source: 'source', owner: 'owner', nextFollowUpAt: 'nextFollowUpAt', dueAt: 'nextFollowUpAt',
+  partnerStatus: 'partnerStatus', financeType: 'financeType', partnerCategory: 'partnerCategory',
 }
 /** the details an edit may change (owner goes through Assign, the follow-up through Log Call) */
 const DETAIL_KEYS = [
   'name', 'mobile', 'email', 'altMobile', 'firmName', 'city', 'state', 'businessType', 'teamSize', 'studentsPerYear',
-  'website', 'source',
+  'website', 'source', 'partnerStatus', 'financeType', 'partnerCategory',
 ] as const
 
 function defaultsOf(lead: CpLeadDetail | null): FormValues {
@@ -64,6 +68,9 @@ function defaultsOf(lead: CpLeadDetail | null): FormValues {
     teamSize: lead?.teamSize != null ? String(lead.teamSize) : '',
     studentsPerYear: lead?.studentsPerYear != null ? String(lead.studentsPerYear) : '',
     website: lead?.website ?? '',
+    partnerStatus: lead?.partnerStatus ?? '',
+    financeType: lead?.financeType ?? '',
+    partnerCategory: lead?.partnerCategory ?? '',
     source: lead?.source?._id ?? '',
     owner: '',
     nextFollowUpAt: '',
@@ -87,6 +94,9 @@ function detailsOf(v: FormValues): Record<(typeof DETAIL_KEYS)[number], string |
     studentsPerYear: count(v.studentsPerYear),
     website: text(v.website),
     source: v.source || null,
+    partnerStatus: v.partnerStatus || null,
+    financeType: v.financeType || null,
+    partnerCategory: v.partnerCategory || null,
   }
 }
 
@@ -157,6 +167,12 @@ function CpLeadForm({ lead, onClose }: { lead: CpLeadDetail | null; onClose: () 
   const sources = [...(meta?.data.sources ?? [])]
   if (lead?.source && !sources.some((s) => s._id === lead.source?._id)) sources.push(lead.source)
   const owners = meta?.data.owners ?? []
+  // Additional Details: each a fixed list (the backend takes nothing else); empty = not set
+  const additional = [
+    { name: 'partnerStatus', label: 'Partner Current Status', options: meta?.data.partnerStatuses ?? [] },
+    { name: 'financeType', label: 'Finance Type', options: meta?.data.financeTypes ?? [] },
+    { name: 'partnerCategory', label: 'Partner Category', options: meta?.data.partnerCategories ?? [] },
+  ] as const
 
   const openLead = (id: string) => {
     onClose()
@@ -343,6 +359,23 @@ function CpLeadForm({ lead, onClose }: { lead: CpLeadDetail | null; onClose: () 
                 ))}
               </Select>
             </FormField>
+          </div>
+        </FieldGroup>
+
+        <FieldGroup title="Additional Details">
+          <div className="grid gap-3 sm:grid-cols-2" data-testid="cp-form-additional">
+            {additional.map((f) => (
+              <FormField key={f.name} label={f.label} error={errors[f.name]?.message}>
+                <Select {...register(f.name)} aria-invalid={!!errors[f.name]} disabled={metaLoading}>
+                  <option value="">{metaLoading ? 'Loading…' : '—'}</option>
+                  {f.options.map((o) => (
+                    <option key={o} value={o}>
+                      {o}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            ))}
           </div>
         </FieldGroup>
 

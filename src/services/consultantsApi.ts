@@ -5,7 +5,7 @@ import type {
 } from '../types/models'
 import type {
   CpDocument, CpDocuments, CpDuplicateCheck, CpFieldChange, CpActivity, CpFollowUp, CpFollowUpSummary, CpFollowUpView,
-  CpImportResult, CpLeadDetail, CpLead, CpLeadListParams, CpLogBody, CpMessage, CpMessageOptions, CpMessagePreview,
+  CpImportPreview, CpImportResult, CpImportValidation, CpLeadDetail, CpLead, CpLeadListParams, CpLogBody, CpMessage, CpMessageOptions, CpMessagePreview,
   CpSendMessageBody, CpMeta, CpNote, CpSettings, CpSource, CpStage, CpChatMessage, CpWhatsAppChat,
   CpAutomation, CpAutomationBody, CpBulkBody, CpBulkPreview, CpCampaign, CpCall,
   CpStageCounts, CpStageList, CpStageLogEntry, CpTarget, CpTargetBody, CpTargetListParams, CpTargetOptions,
@@ -83,6 +83,14 @@ export const consultantsApi = api.injectEndpoints({
     cpImport: build.mutation<ApiResponse<CpImportResult>, FormData>({
       query: (body) => ({ url: `${BASE}/leads/import`, method: 'POST', body }),
       invalidatesTags: (_r, error) => (error ? [] : [{ type: 'CpLeads', id: 'LIST' }]),
+    }),
+    /** Bulk Upload steps 2–5: the file read with the page's mapping and value choices (nothing written). */
+    cpImportPreview: build.mutation<ApiResponse<CpImportPreview>, FormData>({
+      query: (body) => ({ url: `${BASE}/leads/import/preview`, method: 'POST', body }),
+    }),
+    /** The whole file checked before Confirm (nothing written). */
+    cpImportValidate: build.mutation<ApiResponse<CpImportValidation>, FormData>({
+      query: (body) => ({ url: `${BASE}/leads/import/validate`, method: 'POST', body }),
     }),
     /** Log Call / Update: stage, sub-stage, remark, next follow-up. */
     cpLog: build.mutation<ApiResponse<CpLeadDetail>, { id: string; body: CpLogBody }>({
@@ -336,6 +344,8 @@ export const {
   useCpDeleteLeadMutation,
   useCpAssignMutation,
   useCpImportMutation,
+  useCpImportPreviewMutation,
+  useCpImportValidateMutation,
   useCpLogMutation,
   useCpTimelineQuery,
   useCpHistoryQuery,

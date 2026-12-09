@@ -163,122 +163,231 @@ const asProofCall = (c: CpCall) => ({
   screenshot: c.screenshot ?? null, recording: c.recording ?? null, createdAt: c.calledAt,
 })
 
-function OverviewTab({ lead, meta }: { lead: CpLeadDetail; meta?: CpMeta }) {
+/**
+ * The lead's Overview, laid out like the student lead page: Contact, Additional Details and Notes | Partner Profile
+ * and System Fields | Recent Calls and Recent Communications (the last only with Channel Partners › Communication view).
+ */
+function OverviewTab({
+  lead,
+  meta,
+  onEdit,
+  onViewNotes,
+  canViewMessages,
+}: {
+  lead: CpLeadDetail
+  meta?: CpMeta
+  /** opens Edit details; left out without Edit on Channel Partners › Leads */
+  onEdit?: () => void
+  onViewNotes: () => void
+  canViewMessages: boolean
+}) {
   const user = useCurrentUser()
   const colorOf = (name: string | null) => meta?.stages.find((s) => s.name === name)?.color ?? null
   const place = [lead.city, lead.state].filter(Boolean).join(', ')
   const [preview, setPreview] = useState<CpCall | null>(null)
   const [reupload, setReupload] = useState<CpCall | null>(null)
+  const { data: notes } = useCpNotesQuery(lead._id)
+  const { data: messages } = useCpMessagesQuery(lead._id, { skip: !canViewMessages })
   // whoever logged the call re-uploads its files, and an admin-like user (Super Admin, All scope) those of any call
   const canReupload = (c: CpCall) =>
     can(user, 'consultants.leads', 'edit') && (!!user?.isSuperAdmin || user?.dataScope === 'all' || c.calledBy?._id === user?._id)
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Panel title="Partner Profile">
-        <div data-testid="cp-partner-profile">
-          <DetailRow label="Firm">{lead.firmName}</DetailRow>
-          <DetailRow label="Contact person">{lead.name}</DetailRow>
-          <DetailRow label="Business type">{lead.businessType}</DetailRow>
-          <DetailRow label="Team size">{lead.teamSize ?? undefined}</DetailRow>
-          <DetailRow label="Students a year">{lead.studentsPerYear ?? undefined}</DetailRow>
-          <DetailRow label="Website">
-            {lead.website ? (
-              <a href={withProtocol(lead.website)} target="_blank" rel="noreferrer" className="text-brand-700 hover:underline">
-                {lead.website}
-              </a>
-            ) : undefined}
-          </DetailRow>
-          <DetailRow label="City / State">{place || undefined}</DetailRow>
-          <DetailRow label="Alternate mobile">
-            {lead.altMobile ? (
-              <a href={`tel:${lead.altMobile}`} className="text-brand-700 hover:underline">
-                {lead.altMobile}
-              </a>
-            ) : undefined}
-          </DetailRow>
-          <DetailRow label="Source">{lead.source?.name}</DetailRow>
-          <DetailRow label="Created by">{lead.createdBy?.name ?? 'System'}</DetailRow>
-          <DetailRow label="Created on">{formatDateTime(lead.createdAt)}</DetailRow>
-          <DetailRow label="Created via">{lead.createdVia === 'import' ? 'Bulk import' : 'Added manually'}</DetailRow>
-          <DetailRow label="Assigned on">{lead.assignedAt ? formatDateTime(lead.assignedAt) : undefined}</DetailRow>
-        </div>
-      </Panel>
+    <div className="grid items-start gap-4 lg:grid-cols-3">
+      {/* column 1: Contact | Additional Details | Notes */}
+      <div className="space-y-4">
+        <Panel title="Contact">
+          <div data-testid="cp-contact">
+            <DetailRow label="Contact person">{lead.name}</DetailRow>
+            <DetailRow label="Mobile">{lead.mobile}</DetailRow>
+            <DetailRow label="Alternate mobile">
+              {lead.altMobile ? (
+                <a href={`tel:${lead.altMobile}`} className="text-brand-700 hover:underline">
+                  {lead.altMobile}
+                </a>
+              ) : undefined}
+            </DetailRow>
+            <DetailRow label="Email">{lead.email ?? undefined}</DetailRow>
+            <DetailRow label="City / State">{place || undefined}</DetailRow>
+          </div>
+        </Panel>
 
-      <Panel title={`Recent calls${lead.callCount ? ` (${lead.callCount})` : ''}`}>
-        {!lead.recentCalls.length && <p className="text-xs text-slate-400">No calls logged yet</p>}
-        <div className="-mr-2 max-h-[28rem] overflow-y-auto pr-2" data-testid="cp-recent-calls">
-          {lead.recentCalls.map((c) => (
-            <div key={c._id} className="border-b border-slate-50 py-2 text-xs last:border-0" data-testid="cp-recent-call">
-              <p className="flex flex-wrap items-center gap-1.5">
-                <Badge tone={c.connected ? 'green' : 'amber'} dot>
-                  {c.connected ? 'Connected' : 'Not connected'}
+        {/* empty = not set */}
+        <Panel title="Additional Details">
+          <div data-testid="cp-additional-details">
+            <DetailRow label="Partner current status">
+              {lead.partnerStatus ? (
+                <Badge tone={lead.partnerStatus === 'Active' ? 'green' : 'slate'} dot>
+                  {lead.partnerStatus}
                 </Badge>
-                {c.stage && (
-                  <CpStageBadge stage={{ name: c.stage, color: colorOf(c.stage) }}>
-                    {c.stage}
-                    {c.subStage && <span className="font-normal opacity-90">· {c.subStage}</span>}
-                  </CpStageBadge>
-                )}
-                {c.durationSeconds != null && (
-                  <span className="font-mono font-normal tabular-nums text-slate-500" title="Call duration">{formatHms(c.durationSeconds)}</span>
-                )}
-              </p>
-              {c.remark && <p className="mt-1 whitespace-pre-wrap text-slate-700">{c.remark}</p>}
-              <p className="mt-0.5 text-slate-400">
-                {c.calledBy?.name ?? 'System'} · {formatDateTime(c.calledAt)}
-              </p>
-              {(c.screenshot || c.recording || canReupload(c)) && (
-                <div className="mt-1 flex flex-wrap items-center gap-1">
-                  {(c.screenshot || c.recording) && (
-                    <>
-                      <span className="mr-1 text-[11px] text-slate-400">
-                        {[c.screenshot ? 'screenshot' : null, c.recording ? 'recording' : null].filter(Boolean).join(' · ')}
-                      </span>
-                      <Button variant="ghost" size="sm" className="h-7 px-2 text-brand-700" onClick={() => setPreview(c)} data-testid="cp-preview-call-files">
-                        <Eye className="h-3.5 w-3.5" /> Preview
+              ) : undefined}
+            </DetailRow>
+            <DetailRow label="Finance type">{lead.financeType ?? undefined}</DetailRow>
+            <DetailRow label="Partner category">{lead.partnerCategory ?? undefined}</DetailRow>
+          </div>
+          {onEdit && (
+            <Button variant="outline" size="sm" className="mt-2" onClick={onEdit} data-testid="cp-edit-additional">
+              <Pencil className="h-3.5 w-3.5" /> Edit additional details
+            </Button>
+          )}
+        </Panel>
+
+        {/* the latest five notes, newest first; the Notes tab has them all */}
+        <Panel title="Notes">
+          {!notes?.data.length && <p className="text-xs text-slate-400">No notes yet</p>}
+          <div data-testid="cp-overview-notes">
+            {notes?.data.slice(0, 5).map((n) => (
+              <div key={n._id} className="border-b border-slate-50 py-1.5 text-xs last:border-0" data-testid="cp-overview-note">
+                <p className="line-clamp-3 whitespace-pre-wrap text-slate-700">{n.body}</p>
+                <p className="mt-0.5 text-slate-400">
+                  {n.createdBy?.name ?? 'System'} · {formatDateTime(n.createdAt)}
+                </p>
+              </div>
+            ))}
+          </div>
+          <Button variant="outline" size="sm" className="mt-2" onClick={onViewNotes} data-testid="cp-view-all-notes">
+            <NotebookPen className="h-3.5 w-3.5" /> View All Notes{notes?.data.length ? ` (${notes.data.length})` : ''}
+          </Button>
+        </Panel>
+      </div>
+
+      {/* column 2: Partner Profile | System Fields */}
+      <div className="space-y-4">
+        <Panel title="Partner Profile">
+          <div data-testid="cp-partner-profile">
+            <DetailRow label="Firm">{lead.firmName}</DetailRow>
+            <DetailRow label="Business type">{lead.businessType}</DetailRow>
+            <DetailRow label="Team size">{lead.teamSize ?? undefined}</DetailRow>
+            <DetailRow label="Students a year">{lead.studentsPerYear ?? undefined}</DetailRow>
+            <DetailRow label="Website">
+              {lead.website ? (
+                <a href={withProtocol(lead.website)} target="_blank" rel="noreferrer" className="text-brand-700 hover:underline">
+                  {lead.website}
+                </a>
+              ) : undefined}
+            </DetailRow>
+          </div>
+        </Panel>
+
+        <Panel title="System Fields">
+          <div data-testid="cp-system-fields">
+            <DetailRow label="Lead ID">{lead.leadNo}</DetailRow>
+            <DetailRow label="Stage">
+              {lead.stage.name}
+              {lead.subStage ? ` · ${lead.subStage.name}` : ''}
+            </DetailRow>
+            <DetailRow label="Source">{lead.source?.name}</DetailRow>
+            <DetailRow label="Owner">{lead.owner?.name ?? 'Unassigned'}</DetailRow>
+            <DetailRow label="Assigned on">{lead.assignedAt ? formatDateTime(lead.assignedAt) : undefined}</DetailRow>
+            <DetailRow label="Created on">{formatDateTime(lead.createdAt)}</DetailRow>
+            <DetailRow label="Created via">{lead.createdVia === 'import' ? 'Bulk import' : 'Added manually'}</DetailRow>
+            <DetailRow label="Created by">{lead.createdBy?.name ?? 'System'}</DetailRow>
+          </div>
+        </Panel>
+      </div>
+
+      {/* column 3: Recent Calls | Recent Communications */}
+      <div className="space-y-4">
+        <Panel title={`Recent calls${lead.callCount ? ` (${lead.callCount})` : ''}`}>
+          {!lead.recentCalls.length && <p className="text-xs text-slate-400">No calls logged yet</p>}
+          <div className="-mr-2 max-h-[28rem] overflow-y-auto pr-2" data-testid="cp-recent-calls">
+            {lead.recentCalls.map((c) => (
+              <div key={c._id} className="border-b border-slate-50 py-2 text-xs last:border-0" data-testid="cp-recent-call">
+                <p className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone={c.connected ? 'green' : 'amber'} dot>
+                    {c.connected ? 'Connected' : 'Not connected'}
+                  </Badge>
+                  {c.stage && (
+                    <CpStageBadge stage={{ name: c.stage, color: colorOf(c.stage) }}>
+                      {c.stage}
+                      {c.subStage && <span className="font-normal opacity-90">· {c.subStage}</span>}
+                    </CpStageBadge>
+                  )}
+                  {c.durationSeconds != null && (
+                    <span className="font-mono font-normal tabular-nums text-slate-500" title="Call duration">{formatHms(c.durationSeconds)}</span>
+                  )}
+                </p>
+                {c.remark && <p className="mt-1 whitespace-pre-wrap text-slate-700">{c.remark}</p>}
+                <p className="mt-0.5 text-slate-400">
+                  {c.calledBy?.name ?? 'System'} · {formatDateTime(c.calledAt)}
+                </p>
+                {(c.screenshot || c.recording || canReupload(c)) && (
+                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                    {(c.screenshot || c.recording) && (
+                      <>
+                        <span className="mr-1 text-[11px] text-slate-400">
+                          {[c.screenshot ? 'screenshot' : null, c.recording ? 'recording' : null].filter(Boolean).join(' · ')}
+                        </span>
+                        <Button variant="ghost" size="sm" className="h-7 px-2 text-brand-700" onClick={() => setPreview(c)} data-testid="cp-preview-call-files">
+                          <Eye className="h-3.5 w-3.5" /> Preview
+                        </Button>
+                      </>
+                    )}
+                    {canReupload(c) && (
+                      <Button variant="ghost" size="sm" className="h-7 px-2 text-slate-600" onClick={() => setReupload(c)} data-testid="cp-reupload-call-files">
+                        <Upload className="h-3.5 w-3.5" /> Re-upload
                       </Button>
-                    </>
-                  )}
-                  {canReupload(c) && (
-                    <Button variant="ghost" size="sm" className="h-7 px-2 text-slate-600" onClick={() => setReupload(c)} data-testid="cp-reupload-call-files">
-                      <Upload className="h-3.5 w-3.5" /> Re-upload
-                    </Button>
-                  )}
-                </div>
-              )}
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          {preview && (
+            <CallProofPreview
+              section="consultants"
+              call={asProofCall(preview)}
+              title={`Call by ${preview.calledBy?.name ?? 'the partnership team'}`}
+              description={`${lead.name} · ${lead.leadNo} · ${formatDateTime(preview.calledAt)}`}
+              actions={
+                canReupload(preview) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setReupload(preview)
+                      setPreview(null)
+                    }}
+                  >
+                    <Upload className="h-3.5 w-3.5" /> Re-upload
+                  </Button>
+                )
+              }
+              onClose={() => setPreview(null)}
+            />
+          )}
+          {reupload && <ReuploadCallProofs section="consultants" call={asProofCall(reupload)} leadId={lead._id} onClose={() => setReupload(null)} />}
+          {lead.callCount > lead.recentCalls.length && (
+            <p className="mt-2 text-[11px] text-slate-400">
+              Showing the latest {lead.recentCalls.length} of {lead.callCount} calls — every call is on the Timeline.
+            </p>
+          )}
+        </Panel>
+
+        {/* the latest five sends and replies; the Communication tab has them all */}
+        {canViewMessages && (
+          <Panel title="Recent Communications">
+            {!messages?.data.length && <p className="text-xs text-slate-400">Nothing sent yet</p>}
+            <div data-testid="cp-overview-messages">
+              {messages?.data.slice(0, 5).map((m) => {
+                const reply = m.direction === 'in'
+                return (
+                  <div key={m._id} className="flex items-start justify-between gap-2 border-b border-slate-50 py-1.5 text-xs last:border-0" data-testid="cp-overview-message">
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium text-slate-700">
+                        {CHANNEL_NAMES[m.channel]} · {reply ? 'Reply from the partner' : m.template ?? 'custom message'}
+                      </span>
+                      <span className="text-slate-400">
+                        {m.sentBy ?? 'System'} · {timeAgo(m.sentAt ?? m.createdAt)}
+                      </span>
+                    </span>
+                    {!reply && <StatusBadge status={m.readAt ? 'read' : m.status} />}
+                  </div>
+                )
+              })}
             </div>
-          ))}
-        </div>
-        {preview && (
-          <CallProofPreview
-            section="consultants"
-            call={asProofCall(preview)}
-            title={`Call by ${preview.calledBy?.name ?? 'the partnership team'}`}
-            description={`${lead.name} · ${lead.leadNo} · ${formatDateTime(preview.calledAt)}`}
-            actions={
-              canReupload(preview) && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setReupload(preview)
-                    setPreview(null)
-                  }}
-                >
-                  <Upload className="h-3.5 w-3.5" /> Re-upload
-                </Button>
-              )
-            }
-            onClose={() => setPreview(null)}
-          />
+          </Panel>
         )}
-        {reupload && <ReuploadCallProofs section="consultants" call={asProofCall(reupload)} leadId={lead._id} onClose={() => setReupload(null)} />}
-        {lead.callCount > lead.recentCalls.length && (
-          <p className="mt-2 text-[11px] text-slate-400">
-            Showing the latest {lead.recentCalls.length} of {lead.callCount} calls — every call is on the Timeline.
-          </p>
-        )}
-      </Panel>
+      </div>
     </div>
   )
 }
@@ -1375,7 +1484,13 @@ export default function CpLeadDetailPage() {
         ) : tab === 'history' ? (
           <HistoryTab leadId={lead._id} />
         ) : (
-          <OverviewTab lead={lead} meta={meta} />
+          <OverviewTab
+            lead={lead}
+            meta={meta}
+            onEdit={canEdit ? () => setModal('edit') : undefined}
+            onViewNotes={() => setTab('notes')}
+            canViewMessages={canViewMessages}
+          />
         )}
       </div>
 

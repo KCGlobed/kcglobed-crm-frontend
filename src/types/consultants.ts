@@ -68,6 +68,10 @@ export interface CpMeta {
   /** the partnership team in the caller's scope: who leads can be assigned to */
   owners: CpPerson[]
   businessTypes: string[]
+  /** Additional Details dropdowns: Active / Inactive, Paid / FOC, A / B / C */
+  partnerStatuses: string[]
+  financeTypes: string[]
+  partnerCategories: string[]
   followUpTypes: { value: string; label: string }[]
   settings: CpSettings
   canApprove: boolean
@@ -87,6 +91,10 @@ export interface CpLead {
   teamSize: number | null
   studentsPerYear: number | null
   website: string | null
+  /** Additional Details (null = not set); Partner Current Status is not the stage's `status` */
+  partnerStatus: string | null
+  financeType: string | null
+  partnerCategory: string | null
   source: CpSource | null
   stage: CpStageRef
   subStage: { _id: string; name: string } | null
@@ -144,6 +152,10 @@ export interface CpLeadListParams {
   createdTo?: string
   /** the leads behind a Target Manager number (a stage / sub-stage target) */
   target?: string
+  /** Additional Details: a dropdown value (comma-separated for several), `none` = not set */
+  partnerStatus?: string
+  financeType?: string
+  partnerCategory?: string
   sort_by?: 'createdAt' | 'nextFollowUpAt' | 'lastActivityAt' | 'name' | 'leadNo'
   sort_order?: 'asc' | 'desc'
 }
@@ -249,6 +261,56 @@ export interface CpImportResult {
   /** added, and flagged: the same mobile / email is on a student lead */
   alsoInStudentLeads: number
   owner: string | null
+}
+
+/** Bulk Upload with column mapping: what the file's columns and values become (POST leads/import/preview). */
+export type CpImportColumnStatus = 'mapped' | 'unmapped' | 'skipped'
+export interface CpImportColumn {
+  header: string
+  /** the lead field it is mapped to */
+  field: string | null
+  status: CpImportColumnStatus
+  filled: number
+  distinct: number
+  /** a sample of its distinct values */
+  values: string[]
+}
+export interface CpImportField {
+  key: string
+  label: string
+  required: boolean
+  /** matched value by value (Source and the Additional Details dropdowns) */
+  lookup: boolean
+  hint: string | null
+}
+export interface CpImportValue {
+  text: string
+  count: number
+  /** the option with the same name, if any */
+  match: string | null
+  /** chosen on the page: `choice` is the option, null = leave empty */
+  decided: boolean
+  choice: string | null
+}
+export interface CpImportPreview {
+  headers: string[]
+  /** lead field → Excel column */
+  mapping: Record<string, string>
+  skipped: string[]
+  columns: CpImportColumn[]
+  unmapped: string[]
+  fields: CpImportField[]
+  /** per mapped lookup field: what a value can become */
+  options: Record<string, { value: string; label: string }[]>
+  values: Record<string, { items: CpImportValue[]; total: number; restEmpty: boolean }>
+  /** per mapped lookup field: values with no match and no choice yet */
+  unresolved: Record<string, number>
+  totalRows: number
+  rows: { row: number; values: Record<string, string>; errors: string[]; duplicate: string | null; alsoStudent: boolean }[]
+}
+/** The whole file checked with the page's choices; nothing added (POST leads/import/validate). */
+export interface CpImportValidation extends Omit<CpImportResult, 'created'> {
+  toAdd: number
 }
 
 export interface CpStageList {
