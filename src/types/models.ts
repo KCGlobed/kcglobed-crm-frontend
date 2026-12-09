@@ -2229,6 +2229,11 @@ export interface PartnerCard {
   waiting: number
   members: PartnerMember[]
   nextUp: Ref | null
+  /**
+   * The Partner Lead API daily limit — null when no API key files its leads under this Source. dailyLimit null = no
+   * limit; createdToday = new leads the API made today (IST), the only ones the limit counts.
+   */
+  api: { dailyLimit: number | null; createdToday: number } | null
 }
 
 /** Someone "Add member" offers: active, can own leads, not a Super Admin or another partner's user. */
@@ -2245,6 +2250,8 @@ export interface PartnerCards {
   canAdd: boolean
   /** empty unless canAdd */
   candidates: PartnerCandidate[]
+  /** the Super Admin: may change a card's Partner API daily limit */
+  canEditApiLimit: boolean
 }
 
 /* ------------------------------------------------------------------ Punch Break & Attendance */

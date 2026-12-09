@@ -9,6 +9,7 @@ import {
   FileText,
   Handshake,
   Inbox,
+  Pencil,
   RefreshCw,
   Sunrise,
   UserCheck,
@@ -26,6 +27,7 @@ import {
   useRemovePartnerMemberMutation,
   useRoundRobinExtraQuery,
   useRoundRobinStatusQuery,
+  useSetPartnerApiLimitMutation,
   useSetPartnerAutoAssignMutation,
   useSetPartnerMemberMutation,
   useSetPartnerSequenceMutation,
@@ -38,6 +40,7 @@ import { useCurrentUser } from '../../app/hooks'
 import { can } from '../../constants/permissions'
 import { DataTable, type Column } from '../../components/ui/DataTable'
 import { Card, PageHeader, Tabs } from '../../components/ui/misc'
+import { Modal } from '../../components/ui/Modal'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { CheckboxMultiSelect } from '../../components/ui/CheckboxMultiSelect'
@@ -746,6 +749,117 @@ function movedMember(members: PartnerMember[], m: PartnerMember, step: -1 | 1): 
   return ids
 }
 
+const API_LIMIT_MAX = 10000
+
+/** The typed limit → a whole number 1…10000, null for "no limit" (empty), or undefined when it is not valid. */
+function parseApiLimit(text: string): number | null | undefined {
+  const value = text.trim()
+  if (!value) return null
+  if (!/^\d+$/.test(value)) return undefined
+  const n = Number(value)
+  return n >= 1 && n <= API_LIMIT_MAX ? n : undefined
+}
+
+/** The Super Admin's dialog: the most new leads a day the Partner Lead API takes for this partner. */
+function ApiLimitDialog({ card, onClose }: { card: PartnerCard; onClose: () => void }) {
+  const [setLimit, { isLoading }] = useSetPartnerApiLimitMutation()
+  const [text, setText] = useState(card.api?.dailyLimit ? String(card.api.dailyLimit) : '')
+  const [error, setError] = useState<string>()
+
+  const save = async () => {
+    const apiDailyLimit = parseApiLimit(text)
+    if (apiDailyLimit === undefined) {
+      setError(`Enter a whole number from 1 to ${API_LIMIT_MAX.toLocaleString()}, or leave it empty for no limit`)
+      return
+    }
+    try {
+      const res = await setLimit({ sourceId: card._id, apiDailyLimit }).unwrap()
+      toast.success(res.message)
+      onClose()
+    } catch (err) {
+      const parsed = parseApiError(err)
+      setError(parsed.errors.apiDailyLimit ?? parsed.message)
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="sm"
+      title="Partner API daily limit"
+      description={`${card.name}: the most new leads the Partner API can create in one day (12:00 AM to 12:00 AM IST).`}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={save} loading={isLoading} data-testid="api-limit-save">
+            Save
+          </Button>
+        </>
+      }
+    >
+      <FormField
+        label="New leads per day"
+        error={error}
+        hint="Leave it empty for no limit. Past the limit the API answers 429 until 12:00 AM IST. Website, bulk upload and Quick Add leads never count."
+      >
+        <Input
+          type="text"
+          inputMode="numeric"
+          autoFocus
+          value={text}
+          placeholder="No limit"
+          aria-label="New leads per day"
+          data-testid="api-limit-input"
+          onChange={(e) => {
+            setText(e.target.value)
+            setError(undefined)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void save()
+          }}
+        />
+      </FormField>
+    </Modal>
+  )
+}
+
+/** The card's Partner API daily limit with today's new API leads; the Super Admin changes it. */
+function PartnerApiLimit({ card, canEdit }: { card: PartnerCard; canEdit: boolean }) {
+  const [editing, setEditing] = useState(false)
+  if (!card.api) return null
+  const { dailyLimit, createdToday } = card.api
+  const full = dailyLimit != null && createdToday >= dailyLimit
+  return (
+    <div className="rounded-lg border border-slate-100 px-3 py-2.5" data-testid={`partner-api-limit-${card._id}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Partner API daily limit</p>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+            <span className="font-semibold tabular-nums text-slate-800">{dailyLimit != null ? dailyLimit.toLocaleString() : 'No limit'}</span>
+            <span className={cn('text-xs tabular-nums', full ? 'font-semibold text-red-600' : 'text-slate-500')}>
+              · Today: {createdToday.toLocaleString()}
+              {dailyLimit != null && ` / ${dailyLimit.toLocaleString()}`}
+            </span>
+            {full && <Badge tone="red">Limit reached</Badge>}
+          </p>
+        </div>
+        {canEdit && (
+          <Button variant="outline" size="sm" onClick={() => setEditing(true)} data-testid="api-limit-edit">
+            <Pencil className="h-3.5 w-3.5" /> Edit
+          </Button>
+        )}
+      </div>
+      <p className="mt-1 text-[11px] leading-4 text-slate-500">
+        Counts only new leads created through the Partner API, not website, bulk upload or Quick Add leads.
+      </p>
+      {editing && <ApiLimitDialog card={card} onClose={() => setEditing(false)} />}
+    </div>
+  )
+}
+
 /**
  * One partner (a Source in the Partner channel): the user its leads land on (Users → UTM source = the Source's name),
  * the Auto assign switch, and that user's reports, own team, managed teams and anyone added by hand (Add member, the
@@ -756,12 +870,15 @@ function PartnerCardPanel({
   canEdit,
   canOpenLeads,
   candidates,
+  canEditApiLimit,
 }: {
   card: PartnerCard
   canEdit: boolean
   canOpenLeads: boolean
   /** "Add member" choices; null when the caller may not add */
   candidates: PartnerCandidate[] | null
+  /** the Super Admin: may change the Partner API daily limit */
+  canEditApiLimit: boolean
 }) {
   const [setAutoAssign, { isLoading: switching }] = useSetPartnerAutoAssignMutation()
   const [setMember] = useSetPartnerMemberMutation()
@@ -892,6 +1009,8 @@ function PartnerCardPanel({
             )}
           </p>
         )}
+
+        <PartnerApiLimit card={card} canEdit={canEditApiLimit} />
 
         {user && (
           <div className="rounded-lg border border-slate-100">
@@ -1050,7 +1169,14 @@ function PartnersTab() {
       ) : (
         <div className="grid gap-4 xl:grid-cols-2">
           {cards.map((card) => (
-            <PartnerCardPanel key={card._id} card={card} canEdit={canEdit} canOpenLeads={canOpenLeads} candidates={candidates} />
+            <PartnerCardPanel
+              key={card._id}
+              card={card}
+              canEdit={canEdit}
+              canOpenLeads={canOpenLeads}
+              candidates={candidates}
+              canEditApiLimit={canEdit && !!data.data.canEditApiLimit}
+            />
           ))}
         </div>
       )}

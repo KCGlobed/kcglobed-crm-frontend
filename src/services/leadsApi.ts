@@ -382,6 +382,20 @@ export const leadsApi = api.injectEndpoints({
       },
       invalidatesTags: (_r, error) => (error ? [] : [{ type: 'Leads', id: 'LIST' }, 'Dashboard']),
     }),
+    // the Super Admin: the most new leads a day the Partner Lead API takes for this partner (null = no limit)
+    setPartnerApiLimit: build.mutation<ApiResponse<PartnerCards>, { sourceId: string; apiDailyLimit: number | null }>({
+      query: ({ sourceId, apiDailyLimit }) => ({ url: `/leads/round-robin/partners/${sourceId}`, method: 'PATCH', body: { apiDailyLimit } }),
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled
+          dispatch(leadsApi.util.updateQueryData('partnerCards', undefined, (draft) => {
+            draft.data = data.data
+          }))
+        } catch {
+          // the dialog shows the error
+        }
+      },
+    }),
     setPartnerMember: build.mutation<ApiResponse<PartnerCards>, { sourceId: string; userId: string; on: boolean }>({
       query: ({ sourceId, userId, on }) => ({
         url: `/leads/round-robin/partners/${sourceId}/members/${userId}`,
@@ -499,6 +513,7 @@ export const {
   useAddPartnerMemberMutation,
   useRemovePartnerMemberMutation,
   useSetPartnerAutoAssignMutation,
+  useSetPartnerApiLimitMutation,
   useSetPartnerMemberMutation,
   useSetPartnerSequenceMutation,
 } = leadsApi
