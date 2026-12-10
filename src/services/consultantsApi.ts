@@ -5,6 +5,7 @@ import type {
 } from '../types/models'
 import type {
   CpDocument, CpDocuments, CpDuplicateCheck, CpFieldChange, CpActivity, CpFollowUp, CpFollowUpSummary, CpFollowUpView,
+  CpCustomField, CpCustomFieldBody, CpCustomFieldType,
   CpImportPreview, CpImportResult, CpImportValidation, CpLeadDetail, CpLead, CpLeadListParams, CpLogBody, CpMessage, CpMessageOptions, CpMessagePreview,
   CpSendMessageBody, CpMeta, CpNote, CpSettings, CpSource, CpStage, CpChatMessage, CpWhatsAppChat,
   CpAutomation, CpAutomationBody, CpBulkBody, CpBulkPreview, CpCampaign, CpCall,
@@ -263,6 +264,28 @@ export const consultantsApi = api.injectEndpoints({
       query: ({ id, body }) => ({ url: id ? `${BASE}/sources/${id}` : `${BASE}/sources`, method: id ? 'PUT' : 'POST', body }),
       invalidatesTags: (_r, error) => (error ? [] : ['CpSources', 'CpMeta', 'CpStageLog']),
     }),
+    /** Lead Stages → Custom Fields: every field (switched-off ones too) and the types. */
+    cpCustomFields: build.query<ApiResponse<{ fields: CpCustomField[]; types: CpCustomFieldType[] }>, void>({
+      query: () => `${BASE}/custom-fields`,
+      providesTags: ['CpCustomFields'],
+    }),
+    cpCreateCustomField: build.mutation<ApiResponse<CpCustomField>, CpCustomFieldBody>({
+      query: (body) => ({ url: `${BASE}/custom-fields`, method: 'POST', body }),
+      invalidatesTags: (_r, error) => (error ? [] : ['CpCustomFields', 'CpMeta', 'CpStageLog']),
+    }),
+    cpUpdateCustomField: build.mutation<ApiResponse<CpCustomField>, { id: string; body: Partial<CpCustomFieldBody> & { isActive?: boolean } }>({
+      query: ({ id, body }) => ({ url: `${BASE}/custom-fields/${id}`, method: 'PATCH', body }),
+      invalidatesTags: (_r, error) => (error ? [] : ['CpCustomFields', 'CpMeta', 'CpStageLog']),
+    }),
+    cpReorderCustomFields: build.mutation<ApiResponse<CpCustomField[]>, string[]>({
+      query: (ids) => ({ url: `${BASE}/custom-fields/order`, method: 'PUT', body: { ids } }),
+      invalidatesTags: (_r, error) => (error ? [] : ['CpCustomFields', 'CpMeta', 'CpStageLog']),
+    }),
+    /** Bulk Upload → "+ Create new custom field…" (Import on Partner Leads is enough). */
+    cpImportCreateCustomField: build.mutation<ApiResponse<CpCustomField>, CpCustomFieldBody>({
+      query: (body) => ({ url: `${BASE}/leads/import/custom-fields`, method: 'POST', body }),
+      invalidatesTags: (_r, error) => (error ? [] : ['CpCustomFields', 'CpMeta', 'CpStageLog']),
+    }),
 
     // ---------------------------------------------------------------- Target Manager (counted on every fetch)
     cpTargets: build.query<ApiListResponse<CpTarget>, CpTargetListParams>({
@@ -386,6 +409,11 @@ export const {
   useCpStageLogQuery,
   useCpSourcesQuery,
   useCpSaveSourceMutation,
+  useCpCustomFieldsQuery,
+  useCpCreateCustomFieldMutation,
+  useCpUpdateCustomFieldMutation,
+  useCpReorderCustomFieldsMutation,
+  useCpImportCreateCustomFieldMutation,
   useCpTargetsQuery,
   useCpMyTargetsQuery,
   useCpTargetOptionsQuery,
