@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, CheckCircle2, FileSpreadsheet, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   cpTemplatePath,
+  useCpImportCreateCustomFieldMutation,
   useCpImportMutation,
   useCpImportPreviewMutation,
   useCpImportValidateMutation,
@@ -16,13 +17,27 @@ import { Card, PageHeader } from '../../components/ui/misc'
 import { authorizedDownload } from '../../lib/download'
 import { cn, parseApiError } from '../../lib/utils'
 import type { BadgeTone } from '../../lib/status'
-import type { CpImportColumnStatus, CpImportPreview, CpImportResult, CpImportValidation, CpImportValue } from '../../types/consultants'
+import type {
+  CpCustomFieldBody,
+  CpImportColumnStatus,
+  CpImportField,
+  CpImportPreview,
+  CpImportResult,
+  CpImportValidation,
+  CpImportValue,
+} from '../../types/consultants'
 import { CP_LEADS_PATH } from './cpShared'
+import { CpCustomFieldForm } from './CpCustomFieldForm'
+import { CUSTOM_PREFIX, CUSTOM_TYPE_LABEL } from './cpCustomFields'
 
 const ACCEPT = ['.xlsx', '.xls', '.csv']
 const MAX_ROWS = 5000
 /** the per-column choice that is a decision, not a field */
 const SKIP = '__skip__'
+/** the per-column choice that opens "+ Create new custom field" under the column */
+const CREATE = '__create__'
+/** "FIRM  NAME" → "Firm Name": a new custom field's suggested name */
+const titleCase = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase().replace(/(^|[\s(])\S/g, (m) => m.toUpperCase())
 /** the per-value choice: leave the field empty for that text */
 const EMPTY = '__empty__'
 /** in the value choices: every value of the column not matched otherwise → empty */
@@ -65,10 +80,16 @@ export default function CpImportPage() {
   const [inputKey, setInputKey] = useState(0)
   // choices can change faster than the file is re-read: only the latest answer updates the page
   const lastRequest = useRef(0)
+  // "+ Create new custom field" for a column: which column, the server's field errors, and the fields made here
+  // (listed before the next preview answer brings them)
+  const [createField, { isLoading: creatingField }] = useCpImportCreateCustomFieldMutation()
+  const [creatingFor, setCreatingFor] = useState<string | null>(null)
+  const [createErrors, setCreateErrors] = useState<Record<string, string>>({})
+  const [madeHere, setMadeHere] = useState<CpImportField[]>([])
 
   const owners = meta?.data.owners ?? []
   const sources = meta?.data.sources ?? []
-  const fields = preview?.fields ?? []
+  const fields = [...(preview?.fields ?? []), ...madeHere.filter((m) => !preview?.fields.some((f) => f.key === m.key))]
   const headers = preview?.headers ?? []
   const fieldOf = new Map(Object.entries(mapping).map(([field, header]) => [header, field]))
   const statusOf = (header: string): CpImportColumnStatus =>
@@ -134,6 +155,7 @@ export default function CpImportPage() {
 
   const pick = (picked: File | undefined) => {
     setErrors({})
+    setCreatingFor(null)
     setPreview(null)
     setMapping({})
     setSkipped([])
@@ -173,6 +195,26 @@ export default function CpImportPage() {
     update({ mapping: nextMapping, skipped: nextSkipped, values: nextValues })
   }
   const skipAllUnmapped = () => update({ skipped: [...skipped, ...unmapped] })
+
+  /** "+ Create new custom field" for a column: made (Import permission is enough), then the column is mapped to it. */
+  const onCreateField = async (header: string, body: CpCustomFieldBody) => {
+    try {
+      const made = (await createField(body).unwrap()).data
+      const key = `${CUSTOM_PREFIX}${made.key}`
+      setMadeHere((m) => [
+        ...m,
+        { key, label: made.label, required: false, lookup: false, custom: true, type: made.type, options: made.options, hint: CUSTOM_TYPE_LABEL[made.type] },
+      ])
+      setCreatingFor(null)
+      setCreateErrors({})
+      toast.success(`Custom field added: ${made.label}`)
+      decide(header, key)
+    } catch (err) {
+      const { message, errors: fieldErrors } = parseApiError(err)
+      setCreateErrors(fieldErrors)
+      toast.error(message)
+    }
+  }
 
   const chooseValue = (field: string, text: string, choice: string) => {
     const forField = { ...(values[field] ?? {}) }
@@ -229,6 +271,7 @@ export default function CpImportPage() {
 
   const reset = () => {
     setResult(null)
+    setCreatingFor(null)
     setFile(null)
     setPreview(null)
     setMapping({})
@@ -376,7 +419,8 @@ export default function CpImportPage() {
                           const field = fieldOf.get(c.header)
                           const target = fields.find((f) => f.key === field)
                           return (
-                            <tr key={c.header} className={cn(status === 'unmapped' && 'bg-amber-50/60', status === 'skipped' && 'text-slate-400')}>
+                            <Fragment key={c.header}>
+                            <tr className={cn(status === 'unmapped' && 'bg-amber-50/60', status === 'skipped' && 'text-slate-400')}>
                               <td className="px-3 py-1.5 align-top">
                                 <p className={cn('font-medium text-slate-800', status === 'skipped' && 'text-slate-400 line-through')}>{c.header}</p>
                                 <p className="text-[11px] text-slate-400">
@@ -391,12 +435,17 @@ export default function CpImportPage() {
                               <td className="px-3 py-1.5 align-top">
                                 <Select
                                   value={status === 'skipped' ? SKIP : field ?? ''}
-                                  onChange={(e) => decide(c.header, e.target.value)}
+                                  onChange={(e) => {
+                                    if (e.target.value === CREATE) {
+                                      setCreatingFor(c.header)
+                                      setCreateErrors({})
+                                    } else decide(c.header, e.target.value)
+                                  }}
                                   aria-label={`Import ${c.header} as`}
                                 >
                                   <option value="">{status === 'unmapped' ? 'Unmapped — choose…' : '— Unmapped —'}</option>
                                   <optgroup label="Lead fields">
-                                    {fields.map((f) => {
+                                    {fields.filter((f) => !f.custom).map((f) => {
                                       const elsewhere = mapping[f.key] && mapping[f.key] !== c.header ? mapping[f.key] : null
                                       return (
                                         <option key={f.key} value={f.key}>
@@ -408,7 +457,20 @@ export default function CpImportPage() {
                                       )
                                     })}
                                   </optgroup>
+                                  {fields.some((f) => f.custom) && (
+                                    <optgroup label="Custom fields">
+                                      {fields
+                                        .filter((f) => f.custom)
+                                        .map((f) => (
+                                          <option key={f.key} value={f.key}>
+                                            {f.label}
+                                            {mapping[f.key] && mapping[f.key] !== c.header ? ` (now: ${mapping[f.key]})` : ''}
+                                          </option>
+                                        ))}
+                                    </optgroup>
+                                  )}
                                   <optgroup label="Or">
+                                    <option value={CREATE}>+ Create new custom field…</option>
                                     <option value={SKIP}>Skip this column (do not import)</option>
                                   </optgroup>
                                 </Select>
@@ -419,6 +481,23 @@ export default function CpImportPage() {
                                 {target?.lookup && status === 'mapped' && <p className="mt-1 text-[11px] text-slate-500">values in step 3</p>}
                               </td>
                             </tr>
+                            {creatingFor === c.header && (
+                              <tr>
+                                <td colSpan={4} className="bg-brand-50/40 px-3 py-3" data-testid="cp-import-create-field">
+                                  <p className="mb-2 text-xs font-semibold text-slate-700">New custom field for “{c.header}”</p>
+                                  <CpCustomFieldForm
+                                    compact
+                                    initial={{ label: titleCase(c.header), type: c.suggestedType ?? 'text', options: c.values }}
+                                    saving={creatingField}
+                                    submitLabel="Create and map"
+                                    errors={createErrors}
+                                    onSubmit={(body) => onCreateField(c.header, body)}
+                                    onCancel={() => setCreatingFor(null)}
+                                  />
+                                </td>
+                              </tr>
+                            )}
+                            </Fragment>
                           )
                         })}
                       </tbody>

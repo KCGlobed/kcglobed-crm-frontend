@@ -64,6 +64,7 @@ import type { CpCall, CpDocument, CpFollowUp, CpLeadDetail, CpMeta } from '../..
 import { formatHms } from '../../lib/durations'
 import { CallProofPreview, ReuploadCallProofs } from '../leads/CallProofDialogs'
 import { CpStageBadge } from './CpStageBadge'
+import { showCustomValue } from './cpCustomFields'
 import { CP_LEADS_PATH, isoToLocalInput, localInputToIso } from './cpShared'
 import CpLogDrawer from './CpLogDrawer'
 import { CpSendMessageModal, type CpChannel } from './CpSendMessageModal'
@@ -223,6 +224,12 @@ function OverviewTab({
             </DetailRow>
             <DetailRow label="Finance type">{lead.financeType ?? undefined}</DetailRow>
             <DetailRow label="Partner category">{lead.partnerCategory ?? undefined}</DetailRow>
+            {/* Custom Fields switched on (Lead Stages → Custom Fields), in their order */}
+            {(meta?.customFields ?? []).map((f) => (
+              <DetailRow key={f.key} label={f.label}>
+                {showCustomValue(f, lead.customFields?.[f.key])}
+              </DetailRow>
+            ))}
           </div>
           {onEdit && (
             <Button variant="outline" size="sm" className="mt-2" onClick={onEdit} data-testid="cp-edit-additional">

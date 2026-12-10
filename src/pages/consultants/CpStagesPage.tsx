@@ -25,13 +25,15 @@ import { CpStageBadge } from './CpStageBadge'
 import { CP_LEADS_PATH, CP_STAGE_TYPES } from './cpShared'
 import { CpStageFormDrawer } from './CpStageFormDrawer'
 import { CpTabs } from './CpTabs'
+import { CpCustomFieldsTab } from './CpCustomFieldsTab'
 
-type TabKey = 'stages' | 'attempts' | 'sources' | 'log'
+type TabKey = 'stages' | 'attempts' | 'sources' | 'custom' | 'log'
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'stages', label: 'Stages' },
   { key: 'attempts', label: 'Call attempts' },
   { key: 'sources', label: 'Sources' },
+  { key: 'custom', label: 'Custom Fields' },
   { key: 'log', label: 'Change log' },
 ]
 
@@ -592,7 +594,9 @@ const ACTIONS: Record<string, { label: string; tone: BadgeTone }> = {
 
 const FIELD_LABELS: [string, string][] = [
   ['name', 'Name'],
+  ['label', 'Field name'],
   ['type', 'Type'],
+  ['options', 'Options'],
   ['color', 'Colour'],
   ['isActive', 'Active'],
   ['countsAsAttempt', 'Counts as attempt'],
@@ -825,6 +829,7 @@ export default function CpStagesPage() {
         {tab === 'stages' && <StagesTab canEdit={canEdit} />}
         {tab === 'attempts' && <AttemptsTab canEdit={canEdit} />}
         {tab === 'sources' && <SourcesTab canEdit={canEdit} />}
+        {tab === 'custom' && <CpCustomFieldsTab canEdit={canEdit} />}
         {tab === 'log' && <LogTab />}
       </div>
     </>

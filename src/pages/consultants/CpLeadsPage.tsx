@@ -22,6 +22,7 @@ import { CpStageBadge } from './CpStageBadge'
 import { CP_LEADS_PATH, cpLeadPath } from './cpShared'
 import CpLeadFormDrawer from './CpLeadFormDrawer'
 import { CpTargetBanner } from './CpTargetBanner'
+import { CUSTOM_PREFIX, showCustomValue } from './cpCustomFields'
 
 /** URL params that are paging / sorting, not filters */
 const LIST_KEYS = ['page', 'page_size', 'sort_by', 'sort_order']
@@ -71,9 +72,13 @@ export default function CpLeadsPage() {
   const [selected, setSelected] = useState<string[]>([])
   const [assignTo, setAssignTo] = useState('')
   const [assign, { isLoading: assigning }] = useCpAssignMutation()
+  const { data: meta } = useCpMetaQuery()
+  // Custom Fields (Lead Stages → Custom Fields): a column each, hidden until switched on in Columns
+  const customs = useMemo(() => meta?.data.customFields ?? [], [meta])
+  const allColumnKeys = useMemo(() => [...COLUMN_KEYS, ...customs.map((f) => `${CUSTOM_PREFIX}${f.key}`)], [customs])
   // which columns show and in what order: per user, in this browser (Columns)
   const columnPrefs = useColumnPrefs(`crm.cp-leads.columns.v1.${user?._id ?? 'anon'}`, {
-    allKeys: COLUMN_KEYS,
+    allKeys: allColumnKeys,
     defaultVisible: COLUMN_KEYS,
     locked: LOCKED_COLUMNS,
   })
@@ -107,7 +112,6 @@ export default function CpLeadsPage() {
 
   const { data, currentData, isLoading, isFetching, isError, error, refetch } = useCpLeadsQuery(query, { refetchOnFocus: true })
   const { data: counts } = useCpStageCountsQuery(countQuery, { refetchOnFocus: true })
-  const { data: meta } = useCpMetaQuery()
   const stages = meta?.data.stages ?? []
   const owners = meta?.data.owners ?? []
   const sources = meta?.data.sources ?? []
@@ -363,6 +367,22 @@ export default function CpLeadsPage() {
         </span>
       ),
     },
+    ...customs.map(
+      (f): Column<CpLead> => ({
+        key: `${CUSTOM_PREFIX}${f.key}`,
+        header: f.label,
+        render: (l) => {
+          const text = showCustomValue(f, l.customFields?.[f.key])
+          return text ? (
+            <span className="block max-w-48 truncate text-xs text-slate-700" title={text}>
+              {text}
+            </span>
+          ) : (
+            <span className="text-xs text-slate-400">—</span>
+          )
+        },
+      })
+    ),
   ]
   const columns: Column<CpLead>[] = [
     ...(canSelect ? [selectColumn] : []),

@@ -11,7 +11,8 @@ import { Drawer } from '../../components/ui/Drawer'
 import { Button } from '../../components/ui/Button'
 import { FieldGroup, FormField, Input, Select } from '../../components/ui/fields'
 import { parseApiError } from '../../lib/utils'
-import type { CpDuplicateCheck, CpLeadDetail } from '../../types/consultants'
+import type { CpCustomField, CpCustomValue, CpDuplicateCheck, CpLeadDetail } from '../../types/consultants'
+import { customApiValue, customInputText } from './cpCustomFields'
 import { cpLeadPath, localInputToIso } from './cpShared'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -173,6 +174,28 @@ function CpLeadForm({ lead, onClose }: { lead: CpLeadDetail | null; onClose: () 
     { name: 'financeType', label: 'Finance Type', options: meta?.data.financeTypes ?? [] },
     { name: 'partnerCategory', label: 'Partner Category', options: meta?.data.partnerCategories ?? [] },
   ] as const
+  // Custom Fields (Lead Stages → Custom Fields): their input text by key, apart from the form's fixed fields
+  const customs = meta?.data.customFields ?? []
+  const [custom, setCustom] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(lead?.customFields ?? {}).map(([k, v]) => [k, customInputText(v)]))
+  )
+  const [customErrors, setCustomErrors] = useState<Record<string, string>>({})
+  /** the custom values to send — on an edit only the changed ones; null when one is not valid (a message is set) */
+  const customBody = (): Record<string, CpCustomValue | null> | null => {
+    const out: Record<string, CpCustomValue | null> = {}
+    const bad: Record<string, string> = {}
+    for (const f of customs) {
+      const value = customApiValue(f, custom[f.key] ?? '')
+      if (value === undefined) {
+        bad[f.key] = 'Enter a number'
+        continue
+      }
+      const before = lead?.customFields?.[f.key] ?? null
+      if (lead ? value !== before : value !== null) out[f.key] = value
+    }
+    setCustomErrors(bad)
+    return Object.keys(bad).length ? null : out
+  }
 
   const openLead = (id: string) => {
     onClose()
@@ -182,10 +205,15 @@ function CpLeadForm({ lead, onClose }: { lead: CpLeadDetail | null; onClose: () 
   const onSubmit = async (values: FormValues) => {
     if (blocked) return
     const details = detailsOf(values)
+    const customValues = customBody()
+    if (!customValues) return
     try {
       if (lead) {
         const before = detailsOf(defaultsOf(lead))
-        const body = Object.fromEntries(DETAIL_KEYS.filter((k) => details[k] !== before[k]).map((k) => [k, details[k]]))
+        const body: Record<string, unknown> = Object.fromEntries(
+          DETAIL_KEYS.filter((k) => details[k] !== before[k]).map((k) => [k, details[k]])
+        )
+        if (Object.keys(customValues).length) body.customFields = customValues
         if (!Object.keys(body).length) {
           toast.info('Nothing changed')
           onClose()
@@ -199,6 +227,7 @@ function CpLeadForm({ lead, onClose }: { lead: CpLeadDetail | null; onClose: () 
       } else {
         const body: Record<string, unknown> = Object.fromEntries(Object.entries(details).filter(([, v]) => v !== null))
         if (values.owner) body.owner = values.owner
+        if (Object.keys(customValues).length) body.customFields = customValues
         const due = localInputToIso(values.nextFollowUpAt)
         if (due) body.nextFollowUpAt = due
         const res = await createLead(body).unwrap()
@@ -215,6 +244,10 @@ function CpLeadForm({ lead, onClose }: { lead: CpLeadDetail | null; onClose: () 
       // a failed save keeps the drawer open with what was typed
       const { message, errors: fieldErrors } = parseApiError(err)
       Object.entries(fieldErrors).forEach(([key, msg]) => {
+        if (key.startsWith('customFields.')) {
+          setCustomErrors((e) => ({ ...e, [key.slice('customFields.'.length)]: String(msg) }))
+          return
+        }
         const field = ERROR_FIELDS[key]
         if (field) setError(field, { message: String(msg) })
       })
@@ -376,6 +409,19 @@ function CpLeadForm({ lead, onClose }: { lead: CpLeadDetail | null; onClose: () 
                 </Select>
               </FormField>
             ))}
+            {customs.map((f) => (
+              <FormField key={f.key} label={f.label} error={customErrors[f.key] || undefined}>
+                <CustomInput
+                  field={f}
+                  value={custom[f.key] ?? ''}
+                  invalid={!!customErrors[f.key]}
+                  onChange={(v) => {
+                    setCustom((c) => ({ ...c, [f.key]: v }))
+                    setCustomErrors((e) => ({ ...e, [f.key]: '' }))
+                  }}
+                />
+              </FormField>
+            ))}
           </div>
         </FieldGroup>
 
@@ -407,4 +453,42 @@ function CpLeadForm({ lead, onClose }: { lead: CpLeadDetail | null; onClose: () 
       </form>
     </Drawer>
   )
+}
+
+/** A Custom Field's input by its type; the value is the form's text ('yes' / 'no' for Yes / No, YYYY-MM-DD for a date). */
+function CustomInput({
+  field,
+  value,
+  invalid,
+  onChange,
+}: {
+  field: CpCustomField
+  value: string
+  invalid: boolean
+  onChange: (value: string) => void
+}) {
+  const common = { 'aria-label': field.label, 'aria-invalid': invalid, 'data-testid': `cp-custom-${field.key}` }
+  if (field.type === 'select' || field.type === 'boolean') {
+    // a value saved before an option was removed stays choosable
+    const options =
+      field.type === 'boolean'
+        ? [
+            { value: 'yes', label: 'Yes' },
+            { value: 'no', label: 'No' },
+          ]
+        : [...field.options, ...(value && !field.options.includes(value) ? [value] : [])].map((o) => ({ value: o, label: o }))
+    return (
+      <Select {...common} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">—</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </Select>
+    )
+  }
+  if (field.type === 'date') return <Input {...common} type="date" value={value} onChange={(e) => onChange(e.target.value)} />
+  if (field.type === 'number') return <Input {...common} inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} />
+  return <Input {...common} value={value} maxLength={500} onChange={(e) => onChange(e.target.value)} />
 }

@@ -55,6 +55,31 @@ export interface CpSource {
   isActive: boolean
 }
 
+/** Channel Partners › Custom Fields: extra lead fields (their own table, never the student custom fields). */
+export type CpCustomFieldKind = 'text' | 'number' | 'date' | 'select' | 'boolean'
+export interface CpCustomField {
+  _id: string
+  /** how a lead stores its value; never changes, even when the label does */
+  key: string
+  label: string
+  type: CpCustomFieldKind
+  /** a Dropdown's choices */
+  options: string[]
+  isActive: boolean
+  sortOrder: number
+}
+export interface CpCustomFieldType {
+  value: CpCustomFieldKind
+  label: string
+}
+export interface CpCustomFieldBody {
+  label: string
+  type: CpCustomFieldKind
+  options?: string[]
+}
+/** a stored value: text, a number, an ISO date (YYYY-MM-DD), a Dropdown option or true / false */
+export type CpCustomValue = string | number | boolean
+
 export interface CpSettings {
   maxAttempts: number
   /** the sub-stage a lead goes to when the attempts run out */
@@ -72,6 +97,9 @@ export interface CpMeta {
   partnerStatuses: string[]
   financeTypes: string[]
   partnerCategories: string[]
+  /** Custom Fields switched on, in their order */
+  customFields: CpCustomField[]
+  customFieldTypes: CpCustomFieldType[]
   followUpTypes: { value: string; label: string }[]
   settings: CpSettings
   canApprove: boolean
@@ -95,6 +123,8 @@ export interface CpLead {
   partnerStatus: string | null
   financeType: string | null
   partnerCategory: string | null
+  /** Custom Fields: key → value (a key missing = not set) */
+  customFields?: Record<string, CpCustomValue>
   source: CpSource | null
   stage: CpStageRef
   subStage: { _id: string; name: string } | null
@@ -272,8 +302,10 @@ export interface CpImportColumn {
   status: CpImportColumnStatus
   filled: number
   distinct: number
-  /** a sample of its distinct values */
+  /** its distinct values (up to 50): the sample, and a new Dropdown's options */
   values: string[]
+  /** the type a new custom field for it would most likely be */
+  suggestedType?: CpCustomFieldKind
 }
 export interface CpImportField {
   key: string
@@ -282,6 +314,10 @@ export interface CpImportField {
   /** matched value by value (Source and the Additional Details dropdowns) */
   lookup: boolean
   hint: string | null
+  /** a Custom Field (key custom.<key>) with its type and options */
+  custom?: boolean
+  type?: CpCustomFieldKind
+  options?: string[]
 }
 export interface CpImportValue {
   text: string
