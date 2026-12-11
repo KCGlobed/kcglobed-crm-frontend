@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Download, Mail, MessageCircle, Pause, Play, Plus, RefreshCw, Search, Square, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, Mail, MessageCircle, Pause, Play, Plus, RefreshCw, Search, Square, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   useCampaignRecipientsQuery,
@@ -242,10 +242,26 @@ function TemplatesTab() {
   const [deleting, setDeleting] = useState<MessageTemplate | null>(null)
   const [channel, setChannel] = useState<'all' | MessageTemplate['channel']>('all')
   const [search, setSearch] = useState('')
+  const [status, setStatus] = useState<'all' | 'active' | 'inactive'>('all')
+  type SortKey = 'name' | 'channel' | 'useFor' | 'detail' | 'status' | 'updated'
+  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' } | null>(null)
+  const languageLabel = (code?: string) => options?.data.whatsappLanguages?.find((l) => l.value === code)?.label ?? code ?? 'en'
+  const categoryLabel = (code?: string) => options?.data.whatsappCategories?.find((c) => c.value === code)?.label ?? code
+  // the text shown in the "DLT / WhatsApp / Subject" cell
+  const detailText = (t: MessageTemplate) =>
+    t.channel === 'sms'
+      ? `${t.dltTemplateId} · ${t.senderId}`
+      : t.channel === 'whatsapp'
+        ? [t.waTemplateName, languageLabel(t.waLanguage), categoryLabel(t.waCategory)].filter(Boolean).join(' · ')
+        : t.subject
   // search: any part of any word, every word somewhere, best match first — name > WhatsApp name > subject > DLT id /
   // sender > the message text (HTML stripped)
-  const inChannel = useMemo(() => (data?.data ?? []).filter((t) => channel === 'all' || t.channel === channel), [data, channel])
-  const rows = useMemo(
+  const channelRows = useMemo(() => (data?.data ?? []).filter((t) => channel === 'all' || t.channel === channel), [data, channel])
+  const inChannel = useMemo(
+    () => channelRows.filter((t) => status === 'all' || !!t.isActive === (status === 'active')),
+    [channelRows, status]
+  )
+  const ranked = useMemo(
     () =>
       searchRank(inChannel, search, (t) => [
         { text: t.name, weight: 10 },
@@ -257,10 +273,59 @@ function TemplatesTab() {
       ]),
     [inChannel, search]
   )
+  // header click sorting: asc → desc → off (off = the default order above)
+  const rows = useMemo(() => {
+    if (!sort) return ranked
+    const cmp = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })
+    const valueOf = (t: MessageTemplate): string | number => {
+      switch (sort.key) {
+        case 'name':
+          return t.name ?? ''
+        case 'channel':
+          return t.channel ?? ''
+        case 'useFor':
+          return templateUseLabel(t.useFor) ?? ''
+        case 'detail':
+          return detailText(t) ?? ''
+        case 'status':
+          return t.isActive ? 0 : 1
+        case 'updated':
+          return t.updatedAt ? new Date(t.updatedAt).getTime() || 0 : 0
+      }
+    }
+    const sign = sort.dir === 'asc' ? 1 : -1
+    return [...ranked].sort((a, b) => {
+      const va = valueOf(a)
+      const vb = valueOf(b)
+      const diff = typeof va === 'number' && typeof vb === 'number' ? va - vb : cmp(String(va), String(vb))
+      return diff !== 0 ? diff * sign : cmp(a.name ?? '', b.name ?? '')
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ranked, sort, options])
+  const toggleSort = (key: SortKey) =>
+    setSort((s) => (!s || s.key !== key ? { key, dir: 'asc' } : s.dir === 'asc' ? { key, dir: 'desc' } : null))
+  const sortHeader = (key: SortKey, label: string) => {
+    const active = sort?.key === key
+    return (
+      <th className="px-4 py-2" aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+        <button
+          type="button"
+          className={`inline-flex items-center gap-1 uppercase hover:text-slate-800 ${active ? 'text-slate-800' : ''}`}
+          onClick={() => toggleSort(key)}
+          title="Sort ascending / descending"
+        >
+          {label}
+          {active ? (
+            sort.dir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+          ) : (
+            <ArrowUpDown className="h-3 w-3 opacity-40" />
+          )}
+        </button>
+      </th>
+    )
+  }
   // the buttons above the list belong to the selected channel; "All" shows every channel's
   const shows = (c: MessageTemplate['channel']) => channel === 'all' || channel === c
-  const languageLabel = (code?: string) => options?.data.whatsappLanguages?.find((l) => l.value === code)?.label ?? code ?? 'en'
-  const categoryLabel = (code?: string) => options?.data.whatsappCategories?.find((c) => c.value === code)?.label ?? code
   const open = (t: MessageTemplate) =>
     t.channel === 'email' ? navigate(`/app/admin/messaging/email/${t._id}`) : t.channel === 'whatsapp' ? navigate(`/app/admin/messaging/whatsapp/${t._id}`) : setEditing(t)
   const onDelete = async () => {
@@ -308,6 +373,25 @@ function TemplatesTab() {
             </button>
           ))}
         </div>
+        <Select
+          value={status}
+          onChange={(e) => setStatus(e.target.value as 'all' | 'active' | 'inactive')}
+          aria-label="Filter by status"
+          className="!h-8 !w-40 !py-0 !text-xs"
+        >
+          {(
+            [
+              ['all', 'All status'],
+              ['active', 'Active'],
+              ['inactive', 'Inactive'],
+            ] as const
+          ).map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+              {key !== 'all' && data ? ` (${channelRows.filter((t) => !!t.isActive === (key === 'active')).length})` : ''}
+            </option>
+          ))}
+        </Select>
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <Input
@@ -350,20 +434,43 @@ function TemplatesTab() {
         <Skeleton className="h-40 w-full" />
       ) : !rows.length ? (
         <EmptyState
-          title={inChannel.length ? `No templates match "${search.trim()}"` : data?.data.length ? 'No templates on this channel yet' : 'No templates yet'}
-          action={inChannel.length ? <Button size="sm" variant="outline" onClick={() => setSearch('')}>Clear search</Button> : undefined}
+          title={
+            inChannel.length
+              ? `No templates match "${search.trim()}"`
+              : channelRows.length && status !== 'all'
+                ? `No ${status} templates`
+                : data?.data.length
+                  ? 'No templates on this channel yet'
+                  : 'No templates yet'
+          }
+          action={
+            inChannel.length ? (
+              <Button size="sm" variant="outline" onClick={() => setSearch('')}>Clear search</Button>
+            ) : channelRows.length && status !== 'all' ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setSearch('')
+                  setStatus('all')
+                }}
+              >
+                Clear filters
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-[11px] uppercase text-slate-500">
               <tr>
-                <th className="px-4 py-2">Name</th>
-                <th className="px-4 py-2">Channel</th>
-                <th className="px-4 py-2">Use for</th>
-                <th className="px-4 py-2">DLT / WhatsApp / Subject</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2">Updated</th>
+                {sortHeader('name', 'Name')}
+                {sortHeader('channel', 'Channel')}
+                {sortHeader('useFor', 'Use for')}
+                {sortHeader('detail', 'DLT / WhatsApp / Subject')}
+                {sortHeader('status', 'Status')}
+                {sortHeader('updated', 'Updated')}
                 {user?.isSuperAdmin && <th className="px-4 py-2" />}
               </tr>
             </thead>
@@ -380,16 +487,7 @@ function TemplatesTab() {
                     <Badge tone={t.useFor === 'partners' ? 'amber' : t.useFor === 'both' ? 'violet' : 'slate'}>{templateUseLabel(t.useFor)}</Badge>
                   </td>
                   <td className="px-4 py-2 text-xs text-slate-600">
-                    <Highlight
-                      query={search}
-                      text={
-                        t.channel === 'sms'
-                          ? `${t.dltTemplateId} · ${t.senderId}`
-                          : t.channel === 'whatsapp'
-                            ? [t.waTemplateName, languageLabel(t.waLanguage), categoryLabel(t.waCategory)].filter(Boolean).join(' · ')
-                            : t.subject
-                      }
-                    />
+                    <Highlight query={search} text={detailText(t)} />
                   </td>
                   <td className="px-4 py-2">
                     {t.channel === 'whatsapp' ? (
