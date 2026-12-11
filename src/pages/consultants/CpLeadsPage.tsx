@@ -1,9 +1,19 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
-import { Check, ChevronDown, Download, Headset, Plus, Search, Send, Upload, UserPlus, X } from 'lucide-react'
+import { Bookmark, Check, ChevronDown, Download, Filter, Headset, Plus, Search, Send, Trash2, Upload, UserPlus, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { useCpAssignMutation, useCpLeadsQuery, useCpMetaQuery, useCpStageCountsQuery, cpExportPath } from '../../services/consultantsApi'
+import {
+  useCpAssignMutation,
+  useCpDeleteSavedFilterMutation,
+  useCpFilterFieldsQuery,
+  useCpLeadsQuery,
+  useCpMetaQuery,
+  useCpSavedFiltersQuery,
+  useCpSaveFilterMutation,
+  useCpStageCountsQuery,
+  cpExportPath,
+} from '../../services/consultantsApi'
 import { useCurrentUser } from '../../app/hooks'
 import { can } from '../../constants/permissions'
 import { DataTable, type Column } from '../../components/ui/DataTable'
@@ -13,7 +23,8 @@ import { Button } from '../../components/ui/Button'
 import { ColumnChooser } from '../../components/ui/ColumnChooser'
 import { useColumnPrefs } from '../../hooks/useColumnPrefs'
 import { DateRangeFilter } from '../../components/ui/DateRangeFilter'
-import { Checkbox, Select } from '../../components/ui/fields'
+import { Checkbox, Input, Select } from '../../components/ui/fields'
+import { Modal } from '../../components/ui/Modal'
 import { authorizedDownload } from '../../lib/download'
 import { cn, formatDate, formatDateTime, parseApiError, timeAgo } from '../../lib/utils'
 import type { CpBulkAudience, CpLead, CpLeadListParams } from '../../types/consultants'
@@ -23,13 +34,16 @@ import { CP_LEADS_PATH, cpLeadPath } from './cpShared'
 import CpLeadFormDrawer from './CpLeadFormDrawer'
 import { CpTargetBanner } from './CpTargetBanner'
 import { CUSTOM_PREFIX, showCustomValue } from './cpCustomFields'
+// the student lead list's Filters drawer and its condition parsing (the fields come from Channel Partners)
+import { LeadFilterPanel } from '../leads/LeadFilterPanel'
+import { parseConditions } from '../leads/leadSelection'
 
 /** URL params that are paging / sorting, not filters */
 const LIST_KEYS = ['page', 'page_size', 'sort_by', 'sort_order']
 /** `target`: the leads behind a Target Manager number (its name rides along as `target_label`, for the chip only) */
 const FILTER_KEYS = [
   'search', 'stage', 'subStage', 'source', 'owner', 'followUp', 'createdFrom', 'createdTo', 'target',
-  'partnerStatus', 'financeType', 'partnerCategory', 'handover',
+  'partnerStatus', 'financeType', 'partnerCategory', 'handover', 'filters',
 ] as const
 /** Additional Details filters: one of the dropdown's values, or `none` (Not set) */
 const ADDITIONAL_FILTERS = [
@@ -37,9 +51,11 @@ const ADDITIONAL_FILTERS = [
   { key: 'financeType', all: 'All finance types', label: 'Finance Type', options: 'financeTypes' },
   { key: 'partnerCategory', all: 'All categories', label: 'Partner Category', options: 'partnerCategories' },
 ] as const
-/** the table's columns, in their default order; all shown until a user changes the layout (Columns) */
+/** the table's columns, in their default order; all shown until a user changes the layout (Columns). Every field of
+ *  the lead form has one (the sub-stage shows under the stage) */
 const COLUMN_KEYS = [
-  'leadNo', 'name', 'mobile', 'city', 'source', 'stage', 'owner', 'partnerStatus', 'financeType', 'partnerCategory',
+  'leadNo', 'name', 'firmName', 'mobile', 'altMobile', 'email', 'city', 'state', 'source', 'stage', 'owner',
+  'businessType', 'teamSize', 'studentsPerYear', 'website', 'partnerStatus', 'financeType', 'partnerCategory',
   'nextFollowUpAt', 'attempts', 'lastActivityAt', 'createdAt',
 ]
 const LOCKED_COLUMNS = ['leadNo', 'name']
@@ -58,6 +74,16 @@ const HANDOVER = [
 /** the bulk Assign choice that clears the owner */
 const UNASSIGNED = '__unassigned__'
 
+/** a plain text cell: the value, or a dash when it is empty */
+function TextCell({ value, wide }: { value: string | number | null | undefined; wide?: boolean }) {
+  if (value === null || value === undefined || value === '') return <span className="text-xs text-slate-400">—</span>
+  return (
+    <span className={cn('block truncate text-xs text-slate-700', wide ? 'max-w-56' : 'max-w-40')} title={String(value)}>
+      {value}
+    </span>
+  )
+}
+
 const isOverdue = (l: CpLead) => l.status === 'open' && !!l.nextFollowUpAt && dayjs(l.nextFollowUpAt).isBefore(dayjs())
 
 /** Channel Partners › Leads: the consultant leads, apart from the student Leads list. */
@@ -74,18 +100,29 @@ export default function CpLeadsPage() {
   const canSelect = canReassign || canBulk
   const [bulk, setBulk] = useState<CpBulkAudience | null>(null)
   const [addOpen, setAddOpen] = useState(false)
+  // Filters (conditions on any field) and My Saved Filters, as on the student lead list
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [savedOpen, setSavedOpen] = useState(false)
+  const [saveOpen, setSaveOpen] = useState(false)
+  const [filterName, setFilterName] = useState('')
+  const { data: filterFields } = useCpFilterFieldsQuery()
+  const { data: saved } = useCpSavedFiltersQuery()
+  const [saveFilter, { isLoading: savingFilter }] = useCpSaveFilterMutation()
+  const [deleteSaved] = useCpDeleteSavedFilterMutation()
   const [exporting, setExporting] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
   const [assignTo, setAssignTo] = useState('')
   const [assign, { isLoading: assigning }] = useCpAssignMutation()
   const { data: meta } = useCpMetaQuery()
-  // Custom Fields (Lead Stages → Custom Fields): a column each, hidden until switched on in Columns
+  // Custom Fields switched on (Lead Stages → Custom Fields): a column each, shown like the others — a field added later
+  // shows up at the end on its own (a user can still hide it in Columns)
   const customs = useMemo(() => meta?.data.customFields ?? [], [meta])
   const allColumnKeys = useMemo(() => [...COLUMN_KEYS, ...customs.map((f) => `${CUSTOM_PREFIX}${f.key}`)], [customs])
-  // which columns show and in what order: per user, in this browser (Columns)
-  const columnPrefs = useColumnPrefs(`crm.cp-leads.columns.v1.${user?._id ?? 'anon'}`, {
+  // which columns show and in what order: per user, in this browser (Columns). v2 (11 Dec): custom columns are shown
+  // by default now, so layouts saved while they were hidden start again from the default
+  const columnPrefs = useColumnPrefs(`crm.cp-leads.columns.v2.${user?._id ?? 'anon'}`, {
     allKeys: allColumnKeys,
-    defaultVisible: COLUMN_KEYS,
+    defaultVisible: allColumnKeys,
     locked: LOCKED_COLUMNS,
   })
 
@@ -137,6 +174,7 @@ export default function CpLeadsPage() {
   const pageIds = data?.data.map((l) => l._id) ?? []
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id))
   const hasFilters = Object.keys(filters).length > 0
+  const conditions = parseConditions(params.get('filters'))
 
   const clearSelection = () => {
     setSelected([])
@@ -175,6 +213,33 @@ export default function CpLeadsPage() {
     next.delete('target')
     next.delete('target_label')
     replaceParams(next)
+  }
+  /** a saved filter set replaces the current filters; the sorting and page size stay */
+  const applySaved = (saved: Record<string, string>) => {
+    const next = new URLSearchParams(saved)
+    LIST_KEYS.filter((k) => k !== 'page').forEach((k) => {
+      const v = params.get(k)
+      if (v) next.set(k, v)
+    })
+    replaceParams(next)
+  }
+  const onSaveFilter = async () => {
+    try {
+      await saveFilter({ name: filterName.trim(), params: filters }).unwrap()
+      toast.success('Filter saved')
+      setSaveOpen(false)
+      setFilterName('')
+    } catch (err) {
+      toast.error(parseApiError(err).message)
+    }
+  }
+  const onDeleteSaved = async (id: string) => {
+    try {
+      await deleteSaved(id).unwrap()
+      toast.success('Saved filter deleted')
+    } catch (err) {
+      toast.error(parseApiError(err).message)
+    }
   }
   const clearAll = () => {
     const next = new URLSearchParams()
@@ -268,21 +333,19 @@ export default function CpLeadsPage() {
       key: 'name',
       header: 'Name',
       sortable: true,
+      // the firm has its own column (Firm Name)
       render: (l) => (
-        <div className="min-w-0 max-w-60">
-          <p className="truncate text-sm font-medium text-slate-800" title={l.name}>
-            {l.name}
-          </p>
-          {l.firmName && (
-            <p className="truncate text-[11px] text-slate-500" title={l.firmName}>
-              {l.firmName}
-            </p>
-          )}
-        </div>
+        <p className="min-w-0 max-w-60 truncate text-sm font-medium text-slate-800" title={l.name}>
+          {l.name}
+        </p>
       ),
     },
+    { key: 'firmName', header: 'Firm Name', render: (l) => <TextCell value={l.firmName} wide /> },
     { key: 'mobile', header: 'Mobile', render: (l) => <span className="text-xs text-slate-700">{l.mobile}</span> },
+    { key: 'altMobile', header: 'Alternate Mobile', render: (l) => <TextCell value={l.altMobile} /> },
+    { key: 'email', header: 'Email', render: (l) => <TextCell value={l.email} wide /> },
     { key: 'city', header: 'City', render: (l) => <span className="text-xs text-slate-600">{l.city || '—'}</span> },
+    { key: 'state', header: 'State', render: (l) => <TextCell value={l.state} /> },
     {
       key: 'source',
       header: 'Source',
@@ -324,6 +387,10 @@ export default function CpLeadsPage() {
         </div>
       ),
     },
+    { key: 'businessType', header: 'Business Type', render: (l) => <TextCell value={l.businessType} /> },
+    { key: 'teamSize', header: 'Team Size', align: 'center', render: (l) => <TextCell value={l.teamSize} /> },
+    { key: 'studentsPerYear', header: 'Students a Year', align: 'center', render: (l) => <TextCell value={l.studentsPerYear} /> },
+    { key: 'website', header: 'Website', render: (l) => <TextCell value={l.website} wide /> },
     {
       key: 'partnerStatus',
       header: 'Partner Current Status',
@@ -517,6 +584,75 @@ export default function CpLeadsPage() {
           onSearch={(v) => setParam('search', v.trim() || undefined)}
           placeholder="Search name, firm, mobile, email, ID…"
         />
+        {/* Filters: conditions on any lead field (all must match), as on the student lead list */}
+        <button
+          type="button"
+          onClick={() => setFilterOpen(true)}
+          disabled={!filterFields}
+          data-testid="cp-filters"
+          className={cn(
+            'inline-flex h-8 items-center gap-1.5 rounded-lg border bg-white px-2.5 text-xs shadow-sm transition-colors disabled:opacity-60',
+            conditions.length ? 'border-brand-400 font-medium text-brand-700' : 'border-slate-300 text-slate-700 hover:border-slate-400'
+          )}
+        >
+          <Filter className="h-3.5 w-3.5" /> Filters{conditions.length ? ` (${conditions.length})` : ''}
+        </button>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setSavedOpen((o) => !o)}
+            aria-expanded={savedOpen}
+            data-testid="cp-saved-filters"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-700 shadow-sm transition-colors hover:border-slate-400"
+          >
+            <Bookmark className="h-3.5 w-3.5" /> My Saved Filters
+          </button>
+          {savedOpen && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setSavedOpen(false)} />
+              <div className="absolute left-0 z-40 mt-1.5 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl" data-testid="cp-saved-filters-menu">
+                {!saved?.data.length && <p className="px-3 py-2 text-xs text-slate-500">No saved filters yet</p>}
+                {saved?.data.map((f) => (
+                  <div key={f._id} className="flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-slate-50">
+                    <button
+                      type="button"
+                      className="min-w-0 truncate text-left text-sm text-slate-700"
+                      title={f.name}
+                      onClick={() => {
+                        applySaved(f.params)
+                        setSavedOpen(false)
+                      }}
+                    >
+                      {f.name}
+                    </button>
+                    <button
+                      type="button"
+                      className="shrink-0 rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                      onClick={() => onDeleteSaved(f._id)}
+                      aria-label={`Delete saved filter ${f.name}`}
+                      title="Delete"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+                {hasFilters && (
+                  <button
+                    type="button"
+                    className="mt-1 block w-full border-t border-slate-100 px-3 py-2 text-left text-xs font-medium text-brand-600 hover:bg-slate-50"
+                    data-testid="cp-save-current-filters"
+                    onClick={() => {
+                      setSavedOpen(false)
+                      setSaveOpen(true)
+                    }}
+                  >
+                    + Save Current Filters
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
         {chosenStage && chosenStage.subStages.length > 0 && (
           <FilterMenu
             label="Sub-stage"
@@ -680,6 +816,36 @@ export default function CpLeadsPage() {
       />
 
       <CpLeadFormDrawer open={addOpen} onClose={() => setAddOpen(false)} />
+      {filterOpen && filterFields && (
+        <LeadFilterPanel
+          open
+          title="Filter Partner Leads"
+          onClose={() => setFilterOpen(false)}
+          fields={filterFields.data.fields}
+          value={conditions}
+          onApply={(c) => setParam('filters', c.length ? JSON.stringify(c) : undefined)}
+        />
+      )}
+      <Modal
+        open={saveOpen}
+        onClose={() => setSaveOpen(false)}
+        title="Save Filter"
+        description="The filters set now (search, stage, quick filters and conditions), under a name only you see"
+        size="sm"
+        footer={
+          <Button loading={savingFilter} disabled={!filterName.trim()} onClick={onSaveFilter} data-testid="cp-save-filter">
+            Save
+          </Button>
+        }
+      >
+        <Input
+          value={filterName}
+          onChange={(e) => setFilterName(e.target.value)}
+          placeholder="e.g. Rajasthan, Category A, no follow-up"
+          maxLength={80}
+          data-testid="cp-save-filter-name"
+        />
+      </Modal>
       {bulk && (
         <CpBulkSendModal
           audience={bulk}

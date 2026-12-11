@@ -1,7 +1,8 @@
 import { api } from './api'
 import type { ReportScheduleBody } from './reportsApi'
 import type {
-  ApiListResponse, ApiResponse, CallProofFile, ReportDefinition, ReportResult, ReportRun, ReportSchedule,
+  ApiListResponse, ApiResponse, CallProofFile, FilterField, ReportDefinition, ReportResult, ReportRun, ReportSchedule,
+  SavedFilter,
 } from '../types/models'
 import type {
   CpDocument, CpDocuments, CpDuplicateCheck, CpFieldChange, CpActivity, CpFollowUp, CpFollowUpSummary, CpFollowUpView,
@@ -264,6 +265,24 @@ export const consultantsApi = api.injectEndpoints({
       query: ({ id, body }) => ({ url: id ? `${BASE}/sources/${id}` : `${BASE}/sources`, method: id ? 'PUT' : 'POST', body }),
       invalidatesTags: (_r, error) => (error ? [] : ['CpSources', 'CpMeta', 'CpStageLog']),
     }),
+    /** Partner Leads → Filters: every lead field and Custom Field with its operators and choices. */
+    cpFilterFields: build.query<ApiResponse<{ fields: FilterField[] }>, void>({
+      query: () => `${BASE}/leads/filter-fields`,
+      providesTags: ['CpMeta', 'CpCustomFields'],
+    }),
+    /** Partner Leads → My Saved Filters: the caller's own. */
+    cpSavedFilters: build.query<ApiResponse<SavedFilter[]>, void>({
+      query: () => `${BASE}/leads/saved-filters`,
+      providesTags: ['CpSavedFilters'],
+    }),
+    cpSaveFilter: build.mutation<ApiResponse<SavedFilter>, { name: string; params: Record<string, string> }>({
+      query: (body) => ({ url: `${BASE}/leads/saved-filters`, method: 'POST', body }),
+      invalidatesTags: (_r, error) => (error ? [] : ['CpSavedFilters']),
+    }),
+    cpDeleteSavedFilter: build.mutation<ApiResponse<null>, string>({
+      query: (id) => ({ url: `${BASE}/leads/saved-filters/${id}`, method: 'DELETE' }),
+      invalidatesTags: (_r, error) => (error ? [] : ['CpSavedFilters']),
+    }),
     /** Lead Stages → Custom Fields: every field (switched-off ones too) and the types. */
     cpCustomFields: build.query<ApiResponse<{ fields: CpCustomField[]; types: CpCustomFieldType[] }>, void>({
       query: () => `${BASE}/custom-fields`,
@@ -358,6 +377,10 @@ export const consultantsApi = api.injectEndpoints({
 
 export const {
   useCpMetaQuery,
+  useCpFilterFieldsQuery,
+  useCpSavedFiltersQuery,
+  useCpSaveFilterMutation,
+  useCpDeleteSavedFilterMutation,
   useCpLeadsQuery,
   useCpStageCountsQuery,
   useLazyCpCheckDuplicateQuery,
