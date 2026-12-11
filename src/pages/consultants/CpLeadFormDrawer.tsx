@@ -167,7 +167,8 @@ function CpLeadForm({ lead, onClose }: { lead: CpLeadDetail | null; onClose: () 
   if (lead?.businessType && !businessTypes.includes(lead.businessType)) businessTypes.push(lead.businessType)
   const sources = [...(meta?.data.sources ?? [])]
   if (lead?.source && !sources.some((s) => s._id === lead.source?._id)) sources.push(lead.source)
-  const owners = meta?.data.owners ?? []
+  // not the Support team: they take leads only by the Support handover
+  const owners = (meta?.data.owners ?? []).filter((o) => !o.support)
   // Additional Details: each a fixed list (the backend takes nothing else); empty = not set
   const additional = [
     { name: 'partnerStatus', label: 'Partner Current Status', options: meta?.data.partnerStatuses ?? [] },

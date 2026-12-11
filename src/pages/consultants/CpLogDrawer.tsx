@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { CircleCheck, FileText, GraduationCap, Info, Lock, PhoneCall, PhoneOff, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { CircleCheck, FileText, GraduationCap, Headset, Info, Lock, PhoneCall, PhoneOff, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { useCpDocumentsQuery, useCpLogMutation, useCpMetaQuery } from '../../services/consultantsApi'
 import { Drawer } from '../../components/ui/Drawer'
@@ -56,7 +56,11 @@ function CpLogForm({ lead, withCall, onClose }: { lead: CpLeadDetail; withCall: 
   const { data: docsRes } = useCpDocumentsQuery(lead._id)
   const [logUpdate, { isLoading: saving }] = useCpLogMutation()
   const meta = metaRes?.data
-  const stages = meta?.stages ?? []
+  // Support handover: once handed over the lead only moves on — the handover stage or a later one, or a Closed stage
+  const handoverStage = meta?.stages.find((s) => s._id === meta.settings.supportStage)
+  const stages = (meta?.stages ?? []).filter(
+    (s) => !lead.handedOverAt || !handoverStage || s.type === 'closed' || s.order >= handoverStage.order
+  )
 
   const [call, setCall] = useState(withCall)
   // the lead's current stage and sub-stage to start with
@@ -189,6 +193,9 @@ function CpLogForm({ lead, withCall, onClose }: { lead: CpLeadDetail; withCall: 
   // Open stages first, then Won, then Closed (each in its Lead Stages order)
   const groups = CP_STAGE_TYPES.map((t) => ({ ...t, stages: stages.filter((s) => s.type === t.value) })).filter((g) => g.stages.length)
   const gate = stage ? gateOf(stage) : null
+  // saving this moves the lead into the handover stage: it goes to the Support team
+  const handsOver =
+    !!meta?.settings.supportEnabled && !lead.handedOverAt && !!stage && stage._id === meta.settings.supportStage && stage._id !== lead.stage._id
   const remarkRequired = !!sub?.requiresRemark
   const nowInput = isoToLocalInput(new Date().toISOString())
 
@@ -229,6 +236,12 @@ function CpLogForm({ lead, withCall, onClose }: { lead: CpLeadDetail; withCall: 
         {lead.locked && (
           <Note tone="ok" icon={Lock} testId="cp-log-locked">
             <b>Onboarded — locked.</b> This partner is onboarded; the lead's stage can no longer change.
+          </Note>
+        )}
+        {lead.handedOverAt && !lead.locked && (
+          <Note tone="info" icon={Headset} testId="cp-log-handed-over">
+            <b>Handed over to Support.</b> The lead moves on from {handoverStage?.name ?? 'the handover stage'}, or is closed;
+            earlier stages are not offered.
           </Note>
         )}
 
@@ -348,6 +361,13 @@ function CpLogForm({ lead, withCall, onClose }: { lead: CpLeadDetail; withCall: 
             {gate && (
               <Note tone="warn" icon={Lock} testId="cp-log-gate">
                 Opens after <b>{gate}</b>. {stage.name} can be chosen only once that sub-stage was recorded on this lead.
+              </Note>
+            )}
+            {handsOver && (
+              <Note tone="info" icon={Headset} testId="cp-log-hands-over">
+                <b>Hands the lead over to Support</b> ({meta?.settings.supportTeamName ?? 'Support team'}): the next person
+                in turn takes it, with the next follow-up below. You keep a read-only view of the lead and its activity up to
+                now.
               </Note>
             )}
             {stage.countsAsAttempt &&

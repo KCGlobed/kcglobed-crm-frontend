@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import dayjs from 'dayjs'
-import { Check, ChevronDown, Download, Plus, Search, Send, Upload, UserPlus, X } from 'lucide-react'
+import { Check, ChevronDown, Download, Headset, Plus, Search, Send, Upload, UserPlus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useCpAssignMutation, useCpLeadsQuery, useCpMetaQuery, useCpStageCountsQuery, cpExportPath } from '../../services/consultantsApi'
 import { useCurrentUser } from '../../app/hooks'
@@ -29,7 +29,7 @@ const LIST_KEYS = ['page', 'page_size', 'sort_by', 'sort_order']
 /** `target`: the leads behind a Target Manager number (its name rides along as `target_label`, for the chip only) */
 const FILTER_KEYS = [
   'search', 'stage', 'subStage', 'source', 'owner', 'followUp', 'createdFrom', 'createdTo', 'target',
-  'partnerStatus', 'financeType', 'partnerCategory',
+  'partnerStatus', 'financeType', 'partnerCategory', 'handover',
 ] as const
 /** Additional Details filters: one of the dropdown's values, or `none` (Not set) */
 const ADDITIONAL_FILTERS = [
@@ -48,6 +48,12 @@ const FOLLOW_UPS = [
   { value: 'overdue', label: 'Overdue' },
   { value: 'today', label: 'Due today' },
   { value: 'none', label: 'No follow-up' },
+] as const
+/** Support handover: the leads handed over to the Support team, or not */
+const HANDOVER = [
+  { value: '', label: 'Any handover' },
+  { value: 'no', label: 'Not handed over' },
+  { value: 'yes', label: 'Handed over to Support' },
 ] as const
 /** the bulk Assign choice that clears the owner */
 const UNASSIGNED = '__unassigned__'
@@ -97,6 +103,7 @@ export default function CpLeadsPage() {
     () => ({
       ...filters,
       followUp: filters.followUp as CpLeadListParams['followUp'],
+      handover: filters.handover as CpLeadListParams['handover'],
       page: Number(params.get('page')) || 1,
       page_size: Number(params.get('page_size')) || 25,
       sort_by: sortParam && SORT_KEYS.includes(sortParam) ? sortParam : 'createdAt',
@@ -107,7 +114,11 @@ export default function CpLeadsPage() {
   // the chip counts: every filter but the stage (and its sub-stage), so each chip shows what clicking it would list
   const countQuery: CpLeadListParams = useMemo(() => {
     const rest = Object.fromEntries(Object.entries(filters).filter(([key]) => key !== 'stage' && key !== 'subStage'))
-    return { ...rest, followUp: rest.followUp as CpLeadListParams['followUp'] }
+    return {
+      ...rest,
+      followUp: rest.followUp as CpLeadListParams['followUp'],
+      handover: rest.handover as CpLeadListParams['handover'],
+    }
   }, [filters])
 
   const { data, currentData, isLoading, isFetching, isError, error, refetch } = useCpLeadsQuery(query, { refetchOnFocus: true })
@@ -116,6 +127,8 @@ export default function CpLeadsPage() {
   const owners = meta?.data.owners ?? []
   const sources = meta?.data.sources ?? []
   const showOwnerFilter = owners.length > 1 || canReassign
+  // Support handover switched on (Lead Stages → Settings): its filter shows
+  const handoverOn = !!meta?.data.settings.supportEnabled || !!params.get('handover')
   const stageId = params.get('stage') ?? ''
   const chosenStage = stages.find((s) => s._id === stageId)
   const targetId = params.get('target')
@@ -200,9 +213,12 @@ export default function CpLeadsPage() {
       const res = await assign({ ids: selected, owner }).unwrap()
       const { updated, skipped } = res.data
       const who = owner ? (owners.find((o) => o._id === owner)?.name ?? 'the new owner') : 'Unassigned'
+      // Support handover: a handed-over lead moves only to the Support team, the others only outside it
+      const skippedText = meta?.data.settings.supportEnabled
+        ? ` · ${skipped} not moved (already ${owner ? `with ${who}` : 'unassigned'}, or on the other side of the Support handover)`
+        : ` · ${skipped} already ${owner ? `with ${who}` : 'unassigned'}`
       toast.success(
-        `${updated} lead${updated === 1 ? '' : 's'} ${owner ? `assigned to ${who}` : 'moved to Unassigned'}` +
-          (skipped ? ` · ${skipped} already ${owner ? `with ${who}` : 'unassigned'}` : '')
+        `${updated} lead${updated === 1 ? '' : 's'} ${owner ? `assigned to ${who}` : 'moved to Unassigned'}` + (skipped ? skippedText : '')
       )
       clearSelection()
     } catch (err) {
@@ -292,8 +308,21 @@ export default function CpLeadsPage() {
     {
       key: 'owner',
       header: 'Owner',
-      render: (l) =>
-        l.owner ? <span className="text-xs text-slate-700">{l.owner.name}</span> : <span className="text-xs italic text-slate-400">Unassigned</span>,
+      render: (l) => (
+        <div className="flex flex-col items-start gap-0.5">
+          {l.owner ? <span className="text-xs text-slate-700">{l.owner.name}</span> : <span className="text-xs italic text-slate-400">Unassigned</span>}
+          {/* Support handover: the support person working it now (the owner stays the sales owner) */}
+          {l.handedOverAt && (
+            <span
+              className="inline-flex items-center gap-1 text-[11px] text-pink-700"
+              title={`Handed over to Support ${formatDateTime(l.handedOverAt)}${l.readOnly ? ' · view only' : ''}`}
+              data-testid="cp-row-support"
+            >
+              <Headset className="h-3 w-3" /> {l.supportOwner?.name ?? 'Support'}
+            </span>
+          )}
+        </div>
+      ),
     },
     {
       key: 'partnerStatus',
@@ -521,6 +550,15 @@ export default function CpLeadsPage() {
           onChange={(v) => setParam('followUp', v || undefined)}
           options={[{ value: '', label: 'Any follow-up' }, ...FOLLOW_UPS]}
         />
+        {handoverOn && (
+          <FilterMenu
+            label="Handover"
+            testId="cp-filter-handover"
+            value={params.get('handover') ?? ''}
+            onChange={(v) => setParam('handover', v || undefined)}
+            options={[...HANDOVER]}
+          />
+        )}
         {ADDITIONAL_FILTERS.map((f) => (
           <FilterMenu
             key={f.key}
@@ -582,6 +620,7 @@ export default function CpLeadsPage() {
               {owners.map((o) => (
                 <option key={o._id} value={o._id}>
                   {o.name}
+                  {o.support ? ' (Support)' : ''}
                 </option>
               ))}
             </Select>

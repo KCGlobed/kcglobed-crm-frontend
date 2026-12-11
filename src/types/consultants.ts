@@ -84,14 +84,25 @@ export interface CpSettings {
   maxAttempts: number
   /** the sub-stage a lead goes to when the attempts run out */
   dropSubStage: string | null
+  /** Support handover: a lead entering this stage goes to the Support team, in turn */
+  supportStage?: string | null
+  /** …this team; none = the handover is off */
+  supportTeam?: string | null
+  supportTeamName?: string | null
+  supportEnabled?: boolean
 }
+
+/** Support handover: the caller's side of a handed-over lead (null before the handover). The sales side only views
+ *  it and sees its records up to the handover; the support side works it and sees its records from the handover on. */
+export type CpHandoverView = 'sales' | 'support' | 'both' | null
 
 export interface CpMeta {
   /** active stages with their active sub-stages, in order */
   stages: CpStage[]
   sources: CpSource[]
-  /** the partnership team in the caller's scope: who leads can be assigned to */
-  owners: CpPerson[]
+  /** the partnership team in the caller's scope: who leads can be assigned to. `support`: in the Support team, who
+   *  take handed-over leads only (Support handover) */
+  owners: (CpPerson & { support?: boolean })[]
   businessTypes: string[]
   /** Additional Details dropdowns: Active / Inactive, Paid / FOC, A / B / C */
   partnerStatuses: string[]
@@ -137,6 +148,13 @@ export interface CpLead {
   attempts: number
   owner: CpPerson | null
   assignedAt: string | null
+  /** Support handover: the support person working the lead since `handedOverAt` (the owner stays the sales owner) */
+  supportOwner?: CpPerson | null
+  handedOverAt?: string | null
+  handedOverBy?: CpPerson | null
+  /** the caller's side of it; `readOnly`: the sales side, which only views a handed-over lead */
+  handoverView?: CpHandoverView
+  readOnly?: boolean
   lastActivityAt: string | null
   createdVia: 'manual' | 'import'
   createdBy: CpPerson | null
@@ -186,6 +204,8 @@ export interface CpLeadListParams {
   partnerStatus?: string
   financeType?: string
   partnerCategory?: string
+  /** Support handover: yes = handed over to Support, no = not */
+  handover?: 'yes' | 'no'
   sort_by?: 'createdAt' | 'nextFollowUpAt' | 'lastActivityAt' | 'name' | 'leadNo'
   sort_order?: 'asc' | 'desc'
 }
@@ -271,6 +291,8 @@ export interface CpActivity {
   data: Record<string, unknown> | null
   actorName: string | null
   createdAt: string
+  /** Support handover: whose part of the lead it is (null before the handover and for the handover entry) */
+  phase?: 'sales' | 'support' | null
 }
 
 export interface CpFieldChange {
@@ -353,6 +375,8 @@ export interface CpStageList {
   stages: CpStage[]
   settings: CpSettings
   documentTypes: Record<string, string>
+  /** Settings → Support handover: the active teams */
+  supportTeams?: CpPerson[]
 }
 
 export interface CpStageLogEntry {

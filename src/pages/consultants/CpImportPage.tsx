@@ -87,7 +87,8 @@ export default function CpImportPage() {
   const [createErrors, setCreateErrors] = useState<Record<string, string>>({})
   const [madeHere, setMadeHere] = useState<CpImportField[]>([])
 
-  const owners = meta?.data.owners ?? []
+  // not the Support team: they take leads only by the Support handover
+  const owners = (meta?.data.owners ?? []).filter((o) => !o.support)
   const sources = meta?.data.sources ?? []
   const fields = [...(preview?.fields ?? []), ...madeHere.filter((m) => !preview?.fields.some((f) => f.key === m.key))]
   const headers = preview?.headers ?? []
