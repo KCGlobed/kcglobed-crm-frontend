@@ -12,6 +12,7 @@ import {
   FilePen,
   FilePlus2,
   FileText,
+  Headset,
   Loader2,
   Lock,
   Mail,
@@ -191,7 +192,9 @@ function OverviewTab({
   const { data: messages } = useCpMessagesQuery(lead._id, { skip: !canViewMessages })
   // whoever logged the call re-uploads its files, and an admin-like user (Super Admin, All scope) those of any call
   const canReupload = (c: CpCall) =>
-    can(user, 'consultants.leads', 'edit') && (!!user?.isSuperAdmin || user?.dataScope === 'all' || c.calledBy?._id === user?._id)
+    can(user, 'consultants.leads', 'edit') &&
+    !lead.readOnly &&
+    (!!user?.isSuperAdmin || user?.dataScope === 'all' || c.calledBy?._id === user?._id)
   return (
     <div className="grid items-start gap-4 lg:grid-cols-3">
       {/* column 1: Contact | Additional Details | Notes */}
@@ -411,12 +414,28 @@ const TYPE_ICONS: Record<string, { icon: typeof Sparkles; className: string }> =
   follow_up: { icon: CalendarClock, className: 'bg-orange-50 text-orange-600' },
   communication: { icon: Send, className: 'bg-indigo-50 text-indigo-600' },
   edit: { icon: FilePen, className: 'bg-slate-100 text-slate-500' },
+  handover: { icon: Headset, className: 'bg-violet-50 text-violet-600' },
   system: { icon: Sparkles, className: 'bg-slate-100 text-slate-500' },
 }
 
+/** Support handover: whose part of the lead an entry is — shown to whoever sees both sides (Super Admin, All scope). */
+const PHASE_LABELS = { sales: 'Sales', support: 'Support' } as const
+
 const TIMELINE_PAGE_SIZE = 25
 
-function TimelinePage({ leadId, page, isLast, onMore }: { leadId: string; page: number; isLast: boolean; onMore: () => void }) {
+function TimelinePage({
+  leadId,
+  page,
+  isLast,
+  onMore,
+  showPhase,
+}: {
+  leadId: string
+  page: number
+  isLast: boolean
+  onMore: () => void
+  showPhase?: boolean
+}) {
   const { data, isLoading, isError, error, refetch, isFetching } = useCpTimelineQuery({ id: leadId, page, page_size: TIMELINE_PAGE_SIZE })
 
   if (isLoading) return <ListSkeleton />
@@ -435,7 +454,14 @@ function TimelinePage({ leadId, page, isLast, onMore }: { leadId: string; page: 
               <span className={cn('absolute -left-[31px] flex h-6 w-6 items-center justify-center rounded-full', meta.className)}>
                 <Icon className="h-3 w-3" />
               </span>
-              <p className="text-sm font-medium text-slate-700">{activity.title}</p>
+              <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-slate-700">
+                {activity.title}
+                {showPhase && activity.phase && (
+                  <Badge tone={activity.phase === 'support' ? 'violet' : 'slate'} className="text-[10px]">
+                    {PHASE_LABELS[activity.phase]}
+                  </Badge>
+                )}
+              </p>
               {activity.description && <p className="mt-0.5 whitespace-pre-wrap text-xs text-slate-500">{activity.description}</p>}
               <p className="mt-0.5 text-[11px] text-slate-400">
                 {activity.actorName ?? 'System'} · {formatDateTime(activity.createdAt)}
@@ -455,12 +481,19 @@ function TimelinePage({ leadId, page, isLast, onMore }: { leadId: string; page: 
   )
 }
 
-function TimelineTab({ leadId }: { leadId: string }) {
+function TimelineTab({ leadId, showPhase }: { leadId: string; showPhase?: boolean }) {
   const [pages, setPages] = useState(1)
   return (
     <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       {Array.from({ length: pages }, (_, i) => (
-        <TimelinePage key={i} leadId={leadId} page={i + 1} isLast={i === pages - 1} onMore={() => setPages((p) => p + 1)} />
+        <TimelinePage
+          key={i}
+          leadId={leadId}
+          page={i + 1}
+          isLast={i === pages - 1}
+          onMore={() => setPages((p) => p + 1)}
+          showPhase={showPhase}
+        />
       ))}
     </div>
   )
@@ -600,11 +633,21 @@ function AddFollowUpForm({ lead, meta, bare, onDone }: { lead: CpLeadDetail; met
             data-testid="cp-fu-add-due"
           />
         </FormField>
-        <FormField label="Assign to" error={errors.assignee} hint="Defaults to the lead's owner">
+        <FormField
+          label="Assign to"
+          error={errors.assignee}
+          hint={lead.handedOverAt ? "Defaults to the lead's support person" : "Defaults to the lead's owner"}
+        >
           <Select value={assignee} onChange={(e) => setAssignee(e.target.value)} data-testid="cp-fu-add-assignee">
-            <option value="">{lead.owner ? `Lead owner (${lead.owner.name})` : 'Me'}</option>
+            <option value="">
+              {lead.handedOverAt && lead.supportOwner
+                ? `Support person (${lead.supportOwner.name})`
+                : lead.owner
+                  ? `Lead owner (${lead.owner.name})`
+                  : 'Me'}
+            </option>
             {meta?.owners
-              .filter((o) => o._id !== lead.owner?._id)
+              .filter((o) => o._id !== (lead.handedOverAt ? lead.supportOwner?._id : lead.owner?._id))
               .map((o) => (
                 <option key={o._id} value={o._id}>
                   {o.name}
@@ -627,8 +670,9 @@ function FollowUpsTab({ lead, meta }: { lead: CpLeadDetail; meta?: CpMeta }) {
   const user = useCurrentUser()
   const { data, isLoading, isError, error, refetch } = useCpLeadFollowUpsQuery(lead._id)
   const [action, setAction] = useState<FollowUpAction | null>(null)
-  const canCreate = can(user, 'consultants.follow_ups', 'create')
-  const canAct = can(user, 'consultants.follow_ups', 'edit')
+  // Support handover: the sales side only views a handed-over lead
+  const canCreate = can(user, 'consultants.follow_ups', 'create') && !lead.readOnly
+  const canAct = can(user, 'consultants.follow_ups', 'edit') && !lead.readOnly
   const followUps = data?.data ?? []
   const open = followUps.filter((f) => f.status === 'open').length
   const showAdd = canCreate && lead.status === 'open'
@@ -1217,6 +1261,39 @@ function HistoryTab({ leadId }: { leadId: string }) {
 type ModalKind = 'call' | 'update' | 'edit' | 'assign' | 'delete' | 'followup' | 'note' | CpChannel
 
 /** A Channel Partners lead: header with the stage and actions, then Overview / Timeline / Follow-ups / Notes / Documents / History. */
+/** Support handover: what the caller's side of a handed-over lead is. */
+function HandoverBanner({ lead }: { lead: CpLeadDetail }) {
+  const when = lead.handedOverAt ? formatDateTime(lead.handedOverAt) : ''
+  const support = lead.supportOwner?.name ?? 'Support'
+  const sales = lead.owner?.name ?? 'the sales owner'
+  const by = lead.handedOverBy?.name
+  return (
+    <div
+      className="flex gap-2 rounded-lg bg-violet-50 px-3 py-2 text-xs leading-5 text-violet-900 ring-1 ring-inset ring-violet-100"
+      data-testid="cp-handover-banner"
+      data-view={lead.handoverView ?? ''}
+    >
+      <Headset className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      {lead.handoverView === 'sales' ? (
+        <p>
+          <b>Handed over to Support — {support}</b>, {when}. You can view this lead; calls, notes, follow-ups and
+          messages are now with Support. You see its activity up to the handover.
+        </p>
+      ) : lead.handoverView === 'support' ? (
+        <p>
+          <b>Handed over to you by {by ?? sales}</b>, {when} (sales owner: {sales}). You see this lead's activity from the
+          handover on; the documents stay with the lead.
+        </p>
+      ) : (
+        <p>
+          <b>Handed over to Support — {support}</b>, {when}
+          {by ? ` by ${by}` : ''} (sales owner: {sales}). The timeline marks each entry Sales or Support.
+        </p>
+      )}
+    </div>
+  )
+}
+
 export default function CpLeadDetailPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
@@ -1231,13 +1308,15 @@ export default function CpLeadDetailPage() {
   const { data: followUpsRes } = useCpLeadFollowUpsQuery(id, { skip: !id || !canViewFollowUps })
   const lead = data?.data
   const meta = metaRes?.data
-  const canEdit = can(user, 'consultants.leads', 'edit')
-  const canDelete = can(user, 'consultants.leads', 'delete')
-  const canReassign = can(user, 'consultants.leads', 'reassign')
+  // Support handover: the sales side only views a handed-over lead (no call, edit, note, document, follow-up or message)
+  const readOnly = !!lead?.readOnly
+  const canEdit = can(user, 'consultants.leads', 'edit') && !readOnly
+  const canDelete = can(user, 'consultants.leads', 'delete') && !readOnly
+  const canReassign = can(user, 'consultants.leads', 'reassign') && !readOnly
   const canViewMessages = can(user, 'consultants.communication', 'view')
-  const canSend = can(user, 'consultants.communication', 'create')
+  const canSend = can(user, 'consultants.communication', 'create') && !readOnly
   // as the Follow-ups tab's form: a follow-up only for a lead in an Open stage
-  const canAddFollowUp = can(user, 'consultants.follow_ups', 'create') && lead?.status === 'open'
+  const canAddFollowUp = can(user, 'consultants.follow_ups', 'create') && lead?.status === 'open' && !readOnly
   const openFollowUps = followUpsRes?.data.filter((f) => f.status === 'open').length
 
   const tabs = [
@@ -1330,6 +1409,11 @@ export default function CpLeadDetailPage() {
                         <Lock className="h-3 w-3" /> Locked
                       </Badge>
                     )}
+                    {lead.handedOverAt && (
+                      <Badge tone="violet" title={`Handed over to Support on ${formatDateTime(lead.handedOverAt)}`}>
+                        <Headset className="h-3 w-3" /> Handed over
+                      </Badge>
+                    )}
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500" data-testid="cp-lead-firm">
                     {lead.firmName ?? 'No firm name'}
@@ -1370,7 +1454,8 @@ export default function CpLeadDetailPage() {
                 <div className="flex flex-wrap items-center gap-2 sm:ml-auto" data-testid="cp-lead-admin-actions">
                   {canReassign && (
                     <Button variant="outline" size="sm" onClick={() => setModal('assign')} data-testid="cp-assign-lead">
-                      <UserPlus className="h-3.5 w-3.5" /> {lead.owner ? 'Reassign' : 'Assign'}
+                      <UserPlus className="h-3.5 w-3.5" />{' '}
+                      {lead.handedOverAt ? 'Change support person' : lead.owner ? 'Reassign' : 'Assign'}
                     </Button>
                   )}
                   {canEdit && (
@@ -1414,8 +1499,9 @@ export default function CpLeadDetailPage() {
               )}
             </div>
 
-            {(lead.locked || lead.studentDuplicate) && (
+            {(lead.locked || lead.studentDuplicate || lead.handedOverAt) && (
               <div className="mt-3 space-y-2">
+                {lead.handedOverAt && <HandoverBanner lead={lead} />}
                 {lead.locked && (
                   <div className="flex gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs leading-5 text-emerald-900 ring-1 ring-inset ring-emerald-100" data-testid="cp-locked-banner">
                     <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -1435,10 +1521,20 @@ export default function CpLeadDetailPage() {
               </div>
             )}
 
-            <div className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-3 lg:grid-cols-6">
+            <div
+              className={cn(
+                'mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-3',
+                lead.handedOverAt ? 'lg:grid-cols-7' : 'lg:grid-cols-6'
+              )}
+            >
               <HeaderFact label="Owner" testId="cp-fact-owner">
                 {lead.owner?.name ?? 'Unassigned'}
               </HeaderFact>
+              {lead.handedOverAt && (
+                <HeaderFact label="Support" testId="cp-fact-support">
+                  {lead.supportOwner?.name ?? 'Unassigned'}
+                </HeaderFact>
+              )}
               <HeaderFact label="Mobile" testId="cp-fact-mobile">
                 <a href={`tel:${lead.mobile}`} className="text-brand-700 hover:underline">
                   <Phone className="mr-1 inline h-3 w-3" />
@@ -1456,7 +1552,11 @@ export default function CpLeadDetailPage() {
                 )}
               </HeaderFact>
               <HeaderFact label="Next Follow-up" danger={overdue} testId="cp-fact-followup">
-                {lead.nextFollowUpAt ? `${overdue ? 'Overdue · ' : ''}${formatDateTime(lead.nextFollowUpAt)}` : 'None'}
+                {lead.nextFollowUpAt
+                  ? `${overdue ? 'Overdue · ' : ''}${formatDateTime(lead.nextFollowUpAt)}`
+                  : lead.readOnly
+                    ? 'With Support'
+                    : 'None'}
               </HeaderFact>
               <HeaderFact label="Attempts" testId="cp-fact-attempts">
                 <span title="Calls in a row that did not connect">
@@ -1477,7 +1577,7 @@ export default function CpLeadDetailPage() {
         {isLoading || !lead ? (
           <Skeleton className="h-48 w-full" />
         ) : tab === 'timeline' ? (
-          <TimelineTab leadId={lead._id} />
+          <TimelineTab leadId={lead._id} showPhase={lead.handoverView === 'both'} />
         ) : tab === 'followups' ? (
           <FollowUpsTab lead={lead} meta={meta} />
         ) : tab === 'notes' ? (

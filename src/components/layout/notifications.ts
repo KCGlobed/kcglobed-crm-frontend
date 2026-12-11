@@ -6,6 +6,7 @@ import {
   Bell,
   CalendarClock,
   Download,
+  Headset,
   Hourglass,
   Inbox,
   Languages,
@@ -31,6 +32,8 @@ export const NOTIFICATION_ICONS: Record<string, { icon: typeof Bell; className: 
   consultant_assigned: { icon: UserPlus, className: 'bg-brand-50 text-brand-600' },
   consultant_follow_up: { icon: CalendarClock, className: 'bg-amber-50 text-amber-700' },
   consultant_whatsapp: { icon: MessageCircle, className: 'bg-emerald-50 text-emerald-700' },
+  // Channel Partners › Support handover: a partner to onboard, or the sales owner's lead handed over
+  consultant_handover: { icon: Headset, className: 'bg-pink-50 text-pink-700' },
   re_enquiry: { icon: Repeat, className: 'bg-sky-50 text-sky-700' },
   unassigned_pool: { icon: Inbox, className: 'bg-amber-50 text-amber-700' },
   untouched: { icon: Hourglass, className: 'bg-amber-50 text-amber-700' },

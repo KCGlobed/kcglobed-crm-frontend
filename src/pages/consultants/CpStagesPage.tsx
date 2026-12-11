@@ -27,11 +27,12 @@ import { CpStageFormDrawer } from './CpStageFormDrawer'
 import { CpTabs } from './CpTabs'
 import { CpCustomFieldsTab } from './CpCustomFieldsTab'
 
-type TabKey = 'stages' | 'attempts' | 'sources' | 'custom' | 'log'
+type TabKey = 'stages' | 'attempts' | 'support' | 'sources' | 'custom' | 'log'
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'stages', label: 'Stages' },
   { key: 'attempts', label: 'Call attempts' },
+  { key: 'support', label: 'Support handover' },
   { key: 'sources', label: 'Sources' },
   { key: 'custom', label: 'Custom Fields' },
   { key: 'log', label: 'Change log' },
@@ -412,6 +413,130 @@ function AttemptsTab({ canEdit }: { canEdit: boolean }) {
   return <AttemptsForm key={`${list.settings.maxAttempts}:${list.settings.dropSubStage}`} list={list} canEdit={canEdit} />
 }
 
+// ------------------------------------------------------------------ Support handover
+
+/** A lead entering the handover stage goes to the Support team, in turn; no team = off. */
+function SupportForm({ list, canEdit }: { list: CpStageList; canEdit: boolean }) {
+  const { settings, stages } = list
+  const teams = list.supportTeams ?? []
+  const [updateSettings, { isLoading }] = useCpUpdateSettingsMutation()
+  const [stageId, setStageId] = useState(settings.supportStage ?? '')
+  const [teamId, setTeamId] = useState(settings.supportTeam ?? '')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const openStages = stages.filter((s) => s.type === 'open' && s.isActive)
+  const stage = stages.find((s) => s._id === stageId)
+  const dirty = stageId !== (settings.supportStage ?? '') || teamId !== (settings.supportTeam ?? '')
+
+  const onSave = async (e: FormEvent) => {
+    e.preventDefault()
+    if (teamId && !stageId) {
+      setErrors({ supportStage: 'Pick the stage that hands a lead over' })
+      return
+    }
+    setErrors({})
+    try {
+      await updateSettings({ supportStage: stageId || null, supportTeam: teamId || null }).unwrap()
+      toast.success(teamId ? 'Support handover saved' : 'Support handover switched off')
+    } catch (err) {
+      const { message, errors: fe } = parseApiError(err)
+      setErrors(fe)
+      toast.error(message)
+    }
+  }
+
+  return (
+    <Card title="Support handover" className="max-w-3xl">
+      <form onSubmit={onSave} className="space-y-4" data-testid="cp-support-form">
+        <div className="space-y-1.5 text-xs leading-5 text-slate-600">
+          <p>
+            When a Log Call moves a lead into the stage below, the lead goes to the Support team: its members take
+            leads in turn (the team&rsquo;s manager only when it has no one else) and get a bell and a push.
+          </p>
+          <p>
+            The owner stays the sales owner, so targets and reports keep crediting them. They keep a <b>read-only</b>{' '}
+            view and see the lead&rsquo;s activity up to the handover; the support person sees it from the handover on.
+            Documents stay with the lead for both. Leads already past the stage are not handed over.
+          </p>
+        </div>
+        <div
+          className={cn(
+            'flex items-center gap-2 rounded-lg px-3 py-2 text-xs ring-1 ring-inset',
+            settings.supportEnabled ? 'bg-emerald-50 text-emerald-800 ring-emerald-100' : 'bg-slate-50 text-slate-600 ring-slate-200'
+          )}
+          data-testid="cp-support-status"
+        >
+          <Info className="h-3.5 w-3.5 shrink-0" />
+          {settings.supportEnabled ? (
+            <span>
+              <b>On</b> — leads entering{' '}
+              <b>{stages.find((s) => s._id === settings.supportStage)?.name ?? 'the stage'}</b> go to{' '}
+              <b>{settings.supportTeamName}</b>.
+            </span>
+          ) : (
+            <span>
+              <b>Off</b> — pick a Support team to switch it on.
+            </span>
+          )}
+        </div>
+        <fieldset disabled={!canEdit} className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label="Hand over at stage" required error={errors.supportStage} hint="An active Open stage">
+            <Select value={stageId} aria-invalid={!!errors.supportStage} data-testid="cp-support-stage" onChange={(e) => setStageId(e.target.value)}>
+              <option value="">Choose…</option>
+              {openStages.map((s) => (
+                <option key={s._id} value={s._id}>
+                  {s.name}
+                </option>
+              ))}
+              {stage && !openStages.includes(stage) && <option value={stage._id}>{stage.name} (not an active Open stage)</option>}
+            </Select>
+          </FormField>
+          <FormField
+            label="Support team"
+            error={errors.supportTeam}
+            hint="Teams module · members need View + Edit on Channel Partners › Leads. None = off"
+          >
+            <Select value={teamId} aria-invalid={!!errors.supportTeam} data-testid="cp-support-team" onChange={(e) => setTeamId(e.target.value)}>
+              <option value="">No team — handover off</option>
+              {teams.map((t) => (
+                <option key={t._id} value={t._id}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        </fieldset>
+        {canEdit && (
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+            {dirty && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setStageId(settings.supportStage ?? '')
+                  setTeamId(settings.supportTeam ?? '')
+                  setErrors({})
+                }}
+              >
+                Undo
+              </Button>
+            )}
+            <Button type="submit" loading={isLoading} disabled={!dirty} data-testid="cp-support-save">
+              Save
+            </Button>
+          </div>
+        )}
+      </form>
+    </Card>
+  )
+}
+
+function SupportTab({ canEdit }: { canEdit: boolean }) {
+  const { list, isLoading, isError, error, refetch } = useStageList()
+  if (isLoading) return <LoadingState />
+  if (isError || !list) return <LoadError error={error} onRetry={refetch} />
+  // re-mounted when the saved settings change, so the form starts from them
+  return <SupportForm key={`${list.settings.supportStage}:${list.settings.supportTeam}`} list={list} canEdit={canEdit} />
+}
+
 // ------------------------------------------------------------------ Sources
 
 function SourcesTab({ canEdit }: { canEdit: boolean }) {
@@ -603,6 +728,8 @@ const FIELD_LABELS: [string, string][] = [
   ['entrySubStage', 'Opens after'],
   ['maxAttempts', 'Attempts before moving'],
   ['dropSubStage', 'When attempts run out'],
+  ['supportTeamName', 'Support team'],
+  ['supportEnabled', 'Support handover on'],
   ['order', 'Order'],
 ]
 
@@ -828,6 +955,7 @@ export default function CpStagesPage() {
       <div className="mt-4">
         {tab === 'stages' && <StagesTab canEdit={canEdit} />}
         {tab === 'attempts' && <AttemptsTab canEdit={canEdit} />}
+        {tab === 'support' && <SupportTab canEdit={canEdit} />}
         {tab === 'sources' && <SourcesTab canEdit={canEdit} />}
         {tab === 'custom' && <CpCustomFieldsTab canEdit={canEdit} />}
         {tab === 'log' && <LogTab />}
