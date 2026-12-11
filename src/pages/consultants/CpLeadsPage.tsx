@@ -37,9 +37,11 @@ const ADDITIONAL_FILTERS = [
   { key: 'financeType', all: 'All finance types', label: 'Finance Type', options: 'financeTypes' },
   { key: 'partnerCategory', all: 'All categories', label: 'Partner Category', options: 'partnerCategories' },
 ] as const
-/** the table's columns, in their default order; all shown until a user changes the layout (Columns) */
+/** the table's columns, in their default order; all shown until a user changes the layout (Columns). Every field of
+ *  the lead form has one (the sub-stage shows under the stage) */
 const COLUMN_KEYS = [
-  'leadNo', 'name', 'mobile', 'city', 'source', 'stage', 'owner', 'partnerStatus', 'financeType', 'partnerCategory',
+  'leadNo', 'name', 'firmName', 'mobile', 'altMobile', 'email', 'city', 'state', 'source', 'stage', 'owner',
+  'businessType', 'teamSize', 'studentsPerYear', 'website', 'partnerStatus', 'financeType', 'partnerCategory',
   'nextFollowUpAt', 'attempts', 'lastActivityAt', 'createdAt',
 ]
 const LOCKED_COLUMNS = ['leadNo', 'name']
@@ -57,6 +59,16 @@ const HANDOVER = [
 ] as const
 /** the bulk Assign choice that clears the owner */
 const UNASSIGNED = '__unassigned__'
+
+/** a plain text cell: the value, or a dash when it is empty */
+function TextCell({ value, wide }: { value: string | number | null | undefined; wide?: boolean }) {
+  if (value === null || value === undefined || value === '') return <span className="text-xs text-slate-400">—</span>
+  return (
+    <span className={cn('block truncate text-xs text-slate-700', wide ? 'max-w-56' : 'max-w-40')} title={String(value)}>
+      {value}
+    </span>
+  )
+}
 
 const isOverdue = (l: CpLead) => l.status === 'open' && !!l.nextFollowUpAt && dayjs(l.nextFollowUpAt).isBefore(dayjs())
 
@@ -79,13 +91,15 @@ export default function CpLeadsPage() {
   const [assignTo, setAssignTo] = useState('')
   const [assign, { isLoading: assigning }] = useCpAssignMutation()
   const { data: meta } = useCpMetaQuery()
-  // Custom Fields (Lead Stages → Custom Fields): a column each, hidden until switched on in Columns
+  // Custom Fields switched on (Lead Stages → Custom Fields): a column each, shown like the others — a field added later
+  // shows up at the end on its own (a user can still hide it in Columns)
   const customs = useMemo(() => meta?.data.customFields ?? [], [meta])
   const allColumnKeys = useMemo(() => [...COLUMN_KEYS, ...customs.map((f) => `${CUSTOM_PREFIX}${f.key}`)], [customs])
-  // which columns show and in what order: per user, in this browser (Columns)
-  const columnPrefs = useColumnPrefs(`crm.cp-leads.columns.v1.${user?._id ?? 'anon'}`, {
+  // which columns show and in what order: per user, in this browser (Columns). v2 (11 Dec): custom columns are shown
+  // by default now, so layouts saved while they were hidden start again from the default
+  const columnPrefs = useColumnPrefs(`crm.cp-leads.columns.v2.${user?._id ?? 'anon'}`, {
     allKeys: allColumnKeys,
-    defaultVisible: COLUMN_KEYS,
+    defaultVisible: allColumnKeys,
     locked: LOCKED_COLUMNS,
   })
 
@@ -281,8 +295,12 @@ export default function CpLeadsPage() {
         </div>
       ),
     },
+    { key: 'firmName', header: 'Firm Name', render: (l) => <TextCell value={l.firmName} wide /> },
     { key: 'mobile', header: 'Mobile', render: (l) => <span className="text-xs text-slate-700">{l.mobile}</span> },
+    { key: 'altMobile', header: 'Alternate Mobile', render: (l) => <TextCell value={l.altMobile} /> },
+    { key: 'email', header: 'Email', render: (l) => <TextCell value={l.email} wide /> },
     { key: 'city', header: 'City', render: (l) => <span className="text-xs text-slate-600">{l.city || '—'}</span> },
+    { key: 'state', header: 'State', render: (l) => <TextCell value={l.state} /> },
     {
       key: 'source',
       header: 'Source',
@@ -324,6 +342,10 @@ export default function CpLeadsPage() {
         </div>
       ),
     },
+    { key: 'businessType', header: 'Business Type', render: (l) => <TextCell value={l.businessType} /> },
+    { key: 'teamSize', header: 'Team Size', align: 'center', render: (l) => <TextCell value={l.teamSize} /> },
+    { key: 'studentsPerYear', header: 'Students a Year', align: 'center', render: (l) => <TextCell value={l.studentsPerYear} /> },
+    { key: 'website', header: 'Website', render: (l) => <TextCell value={l.website} wide /> },
     {
       key: 'partnerStatus',
       header: 'Partner Current Status',
