@@ -709,6 +709,19 @@ export interface CampaignRecipient {
   /** WhatsApp: when the lead read it (blue ticks) */
   readAt?: string
   createdAt: string
+  updatedAt?: string
+  sentBy?: string
+  /** what the reason means and what to do */
+  hint?: string
+  /** what happened to the message, step by step */
+  steps?: MessageStep[]
+}
+
+/** One step of what happened to an outgoing message (added → handed over → delivered / bounced / failed …). */
+export interface MessageStep {
+  at: string
+  title: string
+  detail?: string
 }
 
 export interface Pagination {
@@ -1918,7 +1931,20 @@ export interface CampaignRow {
   stalled?: boolean
   /** why messages did not reach the leads, grouped (detail view only) */
   reasons?: ReasonCount[]
-  failures?: { lead: string; name: string; to: string; status?: string; reason: string; detail?: string }[]
+  failures?: {
+    _id?: string
+    leadId?: string
+    lead: string
+    name: string
+    to: string
+    status?: string
+    reason: string
+    detail?: string
+    /** what the reason means and what to do */
+    hint?: string
+    /** what happened to the message, step by step */
+    steps?: MessageStep[]
+  }[]
 }
 
 /** `totalSent` = everything that went out; `sent` = went out, delivery report still awaited (shown as Pending) */
