@@ -96,12 +96,15 @@ export function LeadFilterPanel({
   fields,
   value,
   onApply,
+  title = 'Filter Leads',
 }: {
   open: boolean
   onClose: () => void
   fields: FilterField[]
   value: FilterCondition[]
   onApply: (conditions: FilterCondition[]) => void
+  /** the drawer's heading (Channel Partners: "Filter Partner Leads") */
+  title?: string
 }) {
   const [rows, setRows] = useState<FilterCondition[]>(value.length ? value : [])
   const byKey = useMemo(() => Object.fromEntries(fields.map((f) => [f.key, f])), [fields])
@@ -122,7 +125,7 @@ export function LeadFilterPanel({
     <Drawer
       open={open}
       onClose={onClose}
-      title="Filter Leads"
+      title={title}
       description="Every condition must match. Operators change with the field type."
       wide
       footer={

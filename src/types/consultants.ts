@@ -206,6 +206,8 @@ export interface CpLeadListParams {
   partnerCategory?: string
   /** Support handover: yes = handed over to Support, no = not */
   handover?: 'yes' | 'no'
+  /** Filters: a JSON list of {field, op, value} conditions on any lead field (all must match) */
+  filters?: string
   sort_by?: 'createdAt' | 'nextFollowUpAt' | 'lastActivityAt' | 'name' | 'leadNo'
   sort_order?: 'asc' | 'desc'
 }
