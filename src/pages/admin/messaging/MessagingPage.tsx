@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, Mail, MessageCircle, Pause, Play, Plus, RefreshCw, Search, Square, Trash2 } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Download, Mail, MessageCircle, Pause, Play, Plus, RefreshCw, Search, Square, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   useCampaignRecipientsQuery,
@@ -32,7 +32,7 @@ import { formatDateTime, parseApiError } from '../../../lib/utils'
 import { authorizedDownload } from '../../../lib/download'
 import { searchRank } from '../../../lib/search'
 import { Highlight } from '../../../components/ui/Highlight'
-import type { CampaignRow, MessageTemplate, TemplateUse } from '../../../types/models'
+import type { CampaignRow, MessageStep, MessageTemplate, MetricStatus, TemplateUse } from '../../../types/models'
 import { TEMPLATE_USES, placeholdersFor, templateUseLabel } from '../../../lib/templateUse'
 import { DLT_VARIABLES } from '../../../lib/smsTemplate'
 import { AutomationsTab } from './AutomationsTab'
@@ -548,34 +548,145 @@ function downloadCsv(path: string, filename: string) {
   authorizedDownload(path, filename).catch((e) => toast.error(parseApiError(e).message || 'Download failed'))
 }
 
+type ReportRow = {
+  _id?: string
+  leadId?: string
+  lead: string
+  name: string
+  to: string
+  status?: string
+  reason: string
+  detail?: string
+  hint?: string
+  steps?: MessageStep[]
+}
+
+const STATUS_WORDS: Record<string, string> = { ...REASON_STATUS_LABELS, sent: 'Accepted', delivered: 'Delivered', read: 'Read', queued: 'Queued' }
+
+/** One lead of a bulk send report; opened, it shows what happened to the message, why, and what to do. */
+function ReportRowView({ row: f, open, failed, onToggle }: { row: ReportRow; open: boolean; failed: boolean; onToggle: () => void }) {
+  return (
+    <>
+      <tr className={`cursor-pointer hover:bg-slate-50 ${open ? 'bg-slate-50' : ''}`} onClick={onToggle} title="See what happened to this message">
+        <td className="px-2 py-1.5 text-slate-400">{open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}</td>
+        <td className="whitespace-nowrap px-3 py-1.5 text-slate-500">{f.lead}</td>
+        <td className="px-3 py-1.5 text-slate-700">{f.name}</td>
+        <td className="px-3 py-1.5 text-slate-500">{f.to}</td>
+        <td className="px-3 py-1.5 text-slate-600">{f.status ? STATUS_WORDS[f.status] ?? f.status : ''}</td>
+        <td className="px-3 py-1.5">
+          <p className={failed ? 'text-red-600' : 'text-slate-700'}>{f.reason}</p>
+          {f.detail && f.detail !== f.reason && <p className="text-[11px] text-slate-400">{f.detail}</p>}
+        </td>
+      </tr>
+      {open && (
+        <tr className="bg-slate-50">
+          <td />
+          <td colSpan={5} className="px-3 pb-3 pt-1">
+            <div className="space-y-2 rounded-md border border-slate-200 bg-white p-3">
+              {f.hint && (
+                <div className={`rounded-md px-3 py-2 ${failed ? 'bg-amber-50 text-amber-900' : 'bg-slate-50 text-slate-700'}`}>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide opacity-70">What it means / what to do</p>
+                  <p className="mt-0.5">{f.hint}</p>
+                </div>
+              )}
+              {!!f.steps?.length && (
+                <div>
+                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">What happened</p>
+                  <ol className="relative space-y-1.5 border-l border-slate-200 pl-3">
+                    {f.steps.map((step, i) => (
+                      <li key={i} className="relative">
+                        <span className={`absolute -left-[17px] top-1 h-2 w-2 rounded-full ${i === f.steps!.length - 1 && failed ? 'bg-red-500' : 'bg-slate-400'}`} />
+                        <p className="text-slate-800">
+                          <span className="font-medium">{step.title}</span>
+                          <span className="ml-2 text-slate-400">{formatDateTime(step.at)}</span>
+                        </p>
+                        {step.detail && <p className="text-slate-500">{step.detail}</p>}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+              {f.detail && (
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Exact reply from the server</p>
+                  <p className="break-all font-mono text-[11px] text-slate-600">{f.detail}</p>
+                </div>
+              )}
+              {f.leadId && (
+                <Link to={`/app/leads/${f.leadId}`} className="inline-block text-brand-700 hover:underline" onClick={(e) => e.stopPropagation()}>
+                  Open the lead to correct the email ID / mobile →
+                </Link>
+              )}
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
+  )
+}
+
 function CampaignReport({ id, onClose }: { id: string; onClose: () => void }) {
   // the recipients CSV lists full numbers / emails: the Super Admin's alone (the server refuses everyone else)
   const isSuperAdmin = Boolean(useCurrentUser()?.isSuperAdmin)
   const { data } = useGetCampaignQuery(id, { pollingInterval: 5000 })
   const c = data?.data
-  // a reason picked in the breakdown lists those leads (all of them, paged by the backend)
+  // a reason picked in the breakdown, or a count clicked above it, lists those leads (paged by the backend)
   const [reason, setReason] = useState<string | undefined>()
-  const { data: picked, isFetching } = useCampaignRecipientsQuery({ id, reason, page_size: 200 }, { skip: !reason })
+  const [statusPick, setStatusPick] = useState<MetricStatus | undefined>()
+  const [openRow, setOpenRow] = useState<string | null>(null)
+  const filtered = Boolean(reason || statusPick)
+  const { data: picked, isFetching } = useCampaignRecipientsQuery(
+    { id, reason, status: statusPick, page_size: 200 },
+    { skip: !filtered }
+  )
   const metrics = c ? metricsOf(c) : null
-  const rows = reason
-    ? (picked?.data ?? []).map((r) => ({ lead: r.lead?.leadNo ?? '', name: r.lead?.name ?? '', to: r.to ?? '', status: r.status, reason: r.reason ?? '', detail: r.error ?? '' }))
+  const rows: ReportRow[] = filtered
+    ? (picked?.data ?? []).map((r) => ({
+        _id: r._id, leadId: r.lead?._id, lead: r.lead?.leadNo ?? '', name: r.lead?.name ?? '', to: r.to ?? '', status: r.status,
+        reason: r.reason ?? '', detail: r.error ?? '', hint: r.hint, steps: r.steps,
+      }))
     : (c?.failures ?? [])
-  const total = reason ? picked?.pagination.total_results ?? 0 : rows.length
+  const total = filtered ? picked?.pagination.total_results ?? 0 : rows.length
+  const pickStatus = (key: MetricStatus) => {
+    setReason(undefined)
+    setOpenRow(null)
+    setStatusPick((cur) => (cur === key ? undefined : key))
+  }
+  const pickReason = (code: string | undefined) => {
+    setStatusPick(undefined)
+    setOpenRow(null)
+    setReason(code)
+  }
+  const pickedLabel = statusPick ? STATUS_COLUMNS.find((s) => s.key === statusPick)?.label : undefined
   return (
     <Modal open onClose={onClose} size="2xl" title={c?.name ?? 'Campaign'} description={c ? `${c.channel.toUpperCase()} · ${c.template} · ${campaignState(c)}` : undefined}>
       {!c || !metrics ? (
         <Skeleton className="h-32 w-full" />
       ) : (
         <div className="space-y-3">
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-9">
-            {STATUS_COLUMNS.map((s) => (
-              <div key={s.key} className="rounded-lg border border-slate-200 p-2 text-center" title={s.title}>
-                <p className="text-lg font-semibold">
-                  <MetricCell value={metrics[s.key]} channel={c.channel} status={s.key} />
-                </p>
-                <p className="text-[11px] text-slate-500">{s.label}</p>
-              </div>
-            ))}
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-8">
+            {STATUS_COLUMNS.map((s) => {
+              // a count above 0 lists those leads (Sent is the total, so it has no list of its own)
+              const clickable = s.key !== 'totalSent' && (metrics[s.key] ?? 0) > 0
+              const on = statusPick === s.key
+              return (
+                <button
+                  key={s.key}
+                  type="button"
+                  disabled={!clickable}
+                  onClick={() => pickStatus(s.key)}
+                  className={`rounded-lg border p-2 text-center ${on ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-slate-200'} ${
+                    clickable ? 'cursor-pointer hover:border-brand-400 hover:bg-slate-50' : 'cursor-default'
+                  }`}
+                  title={clickable ? `${s.title}. Click to list these leads.` : s.title}
+                >
+                  <p className="text-lg font-semibold">
+                    <MetricCell value={metrics[s.key]} channel={c.channel} status={s.key} />
+                  </p>
+                  <p className="text-[11px] text-slate-500">{s.label}</p>
+                </button>
+              )
+            })}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-slate-500">
@@ -599,20 +710,24 @@ function CampaignReport({ id, onClose }: { id: string; onClose: () => void }) {
               Pending. Bounces come back to the sender mailbox and are not read by the CRM yet.
             </p>
           )}
-          <ReasonBreakdown reasons={c.reasons ?? []} active={reason} onPick={setReason} />
+          <ReasonBreakdown reasons={c.reasons ?? []} active={reason} onPick={pickReason} />
           {!!rows.length && (
             <div className="rounded-lg border border-slate-200">
               <p className="flex items-center justify-between border-b border-slate-100 px-3 py-2 text-xs font-semibold text-slate-700">
-                <span>{reason ? 'Leads with this reason' : 'Leads it did not reach'}</span>
+                <span>
+                  {statusPick ? `${pickedLabel} leads` : reason ? 'Leads with this reason' : 'Leads it did not reach'}
+                  <span className="ml-1 font-normal text-slate-400">· click a lead to see what happened</span>
+                </span>
                 <span className="font-normal text-slate-500">
                   {isFetching ? 'Loading…' : rows.length < total ? `first ${rows.length} of ${total}` : `${rows.length}`}
-                  {!reason && rows.length >= 200 ? ' (first 200 — download for all)' : ''}
+                  {!filtered && rows.length >= 200 ? ' (first 200 — download for all)' : ''}
                 </span>
               </p>
               <div className="max-h-[50vh] overflow-y-auto">
                 <table className="w-full text-xs">
                   <thead className="sticky top-0 bg-slate-50 text-left text-[10px] uppercase text-slate-500">
                     <tr>
+                      <th className="w-6 px-2 py-1.5" />
                       <th className="whitespace-nowrap px-3 py-1.5">Lead</th>
                       <th className="px-3 py-1.5">Name</th>
                       <th className="px-3 py-1.5">To</th>
@@ -621,25 +736,20 @@ function CampaignReport({ id, onClose }: { id: string; onClose: () => void }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {rows.map((f, i) => (
-                      <tr key={i}>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-slate-500">{f.lead}</td>
-                        <td className="px-3 py-1.5 text-slate-700">{f.name}</td>
-                        <td className="px-3 py-1.5 text-slate-500">{f.to}</td>
-                        <td className="px-3 py-1.5 text-slate-600">
-                          {f.status ? REASON_STATUS_LABELS[f.status as keyof typeof REASON_STATUS_LABELS] ?? f.status : ''}
-                        </td>
-                        <td className="px-3 py-1.5">
-                          <p className={f.status === 'cancelled' ? 'text-slate-700' : 'text-red-600'}>{f.reason}</p>
-                          {f.detail && f.detail !== f.reason && <p className="text-[11px] text-slate-400">{f.detail}</p>}
-                        </td>
-                      </tr>
-                    ))}
+                    {rows.map((f, i) => {
+                      const key = f._id ?? String(i)
+                      const open = openRow === key
+                      const failed = f.status !== 'cancelled' && !['sent', 'delivered', 'read'].includes(f.status ?? '')
+                      return (
+                        <ReportRowView key={key} row={f} open={open} failed={failed} onToggle={() => setOpenRow(open ? null : key)} />
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
             </div>
           )}
+          {filtered && !isFetching && !rows.length && <p className="text-xs text-slate-500">No leads in this list.</p>}
         </div>
       )}
     </Modal>
