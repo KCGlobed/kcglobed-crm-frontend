@@ -5,17 +5,19 @@ import { Button } from '../../../components/ui/Button'
 import { Input } from '../../../components/ui/fields'
 import { SegmentedTabs, StatusFilterButtons } from '../../../components/ui/segmented'
 import { can } from '../../../constants/permissions'
-import { useListAutomationsQuery, useListStaffAlertsQuery } from '../../../services/messagingApi'
+import { useListAutomationsQuery, useListFlowsQuery, useListStaffAlertsQuery } from '../../../services/messagingApi'
 import { AutomationEditor } from './AutomationEditor'
 import { AUTOMATION_RULES } from './automationText'
 import { LeadAutomationsList } from './LeadAutomationsList'
 import type { StatusFilter } from './notifications'
 import { StaffAlertsSection } from './StaffAlertsSection'
+import { WorkflowsList } from './WorkflowsList'
 
-type View = 'automations' | 'alerts'
+type View = 'automations' | 'workflows' | 'alerts'
 
 /**
- * Communication → Automation, in two views: the lead automations (messages that go out on their own) and the
+ * Communication → Automation, in three views: the lead automations (messages that go out on their own), the
+ * workflows (node-based automations, one step per lead stage, each on its own canvas page) and the
  * team alerts (what the team gets before a follow-up, on an untouched lead, on a new assignment). One
  * toolbar: the view switch, then — for the automations — search, the On / Off filter and New.
  */
@@ -25,15 +27,18 @@ export function AutomationsTab() {
   const [view, setView] = useState<View>('automations')
   const [creating, setCreating] = useState(false)
   const [addingAlert, setAddingAlert] = useState(false)
+  const [creatingFlow, setCreatingFlow] = useState(false)
   const [status, setStatus] = useState<StatusFilter>('all')
   const [search, setSearch] = useState('')
   const { data: automations } = useListAutomationsQuery(undefined, { pollingInterval: 30000 })
   const { data: alerts } = useListStaffAlertsQuery()
+  const { data: flows } = useListFlowsQuery()
 
   const rows = automations?.data ?? []
   const onCount = rows.filter((r) => r.isActive).length
   const views: { key: View; label: string; count?: number }[] = [
     { key: 'automations', label: 'Lead automations', count: automations?.data.length },
+    { key: 'workflows', label: 'Workflows', count: flows?.data.length },
     { key: 'alerts', label: 'Team alerts', count: alerts?.data.items.length },
   ]
   return (
@@ -44,6 +49,11 @@ export function AutomationsTab() {
           <span className="text-slate-400" title={AUTOMATION_RULES} aria-label={AUTOMATION_RULES}>
             <Info className="h-4 w-4" />
           </span>
+        )}
+        {view === 'workflows' && editable && (flows?.data.length ?? 0) > 0 && (
+          <Button size="sm" className="ml-auto" onClick={() => setCreatingFlow(true)}>
+            <Plus className="h-3.5 w-3.5" /> New workflow
+          </Button>
         )}
         {view === 'alerts' && editable && (
           <Button size="sm" className="ml-auto" onClick={() => setAddingAlert(true)}>
@@ -67,6 +77,8 @@ export function AutomationsTab() {
       </div>
       {view === 'alerts' ? (
         <StaffAlertsSection adding={addingAlert} onAddClose={() => setAddingAlert(false)} />
+      ) : view === 'workflows' ? (
+        <WorkflowsList editable={editable} creating={creatingFlow} onCreateClose={() => setCreatingFlow(false)} onNew={() => setCreatingFlow(true)} />
       ) : (
         <LeadAutomationsList editable={editable} status={status} search={search} onNew={() => setCreating(true)} />
       )}

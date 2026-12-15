@@ -3,6 +3,10 @@ import type {
   ApiListResponse,
   ApiResponse,
   AutomationBody,
+  FlowBody,
+  FlowDoc,
+  FlowRunDoc,
+  FlowSummary,
   AutomationRow,
   CampaignPreview,
   CampaignRecipient,
@@ -179,6 +183,33 @@ export const messagingApi = api.injectEndpoints({
       query: (id) => ({ url: `/messaging/automations/${id}`, method: 'DELETE' }),
       invalidatesTags: (_r, error) => (error ? [] : ['Automations', 'Campaigns']),
     }),
+    /** Communication → Automation → Workflows: node-based automations, one step per stage. */
+    listFlows: build.query<ApiResponse<FlowSummary[]>, void>({
+      query: () => '/messaging/flows',
+      providesTags: ['Flows'],
+    }),
+    getFlow: build.query<ApiResponse<FlowDoc>, string>({
+      query: (id) => `/messaging/flows/${id}`,
+      providesTags: (_r, _e, id) => [{ type: 'Flows', id }],
+    }),
+    createFlow: build.mutation<ApiResponse<FlowDoc>, FlowBody>({
+      query: (body) => ({ url: '/messaging/flows', method: 'POST', body }),
+      invalidatesTags: (_r, error) => (error ? [] : ['Flows']),
+    }),
+    /** Saves the canvas (steps + links) and / or the name; `{ isActive }` alone switches the workflow on or off. */
+    updateFlow: build.mutation<ApiResponse<FlowDoc>, { id: string; body: FlowBody }>({
+      query: ({ id, body }) => ({ url: `/messaging/flows/${id}`, method: 'PUT', body }),
+      invalidatesTags: (_r, error, { id }) => (error ? [] : ['Flows', { type: 'Flows', id }, 'MessageTemplates']),
+    }),
+    deleteFlow: build.mutation<ApiResponse<{ _id: string; name: string; cancelled: number }>, string>({
+      query: (id) => ({ url: `/messaging/flows/${id}`, method: 'DELETE' }),
+      invalidatesTags: (_r, error) => (error ? [] : ['Flows']),
+    }),
+    /** The latest leads that entered the workflow (or one step), with what each was sent. */
+    listFlowRuns: build.query<ApiResponse<FlowRunDoc[]>, { id: string; node?: string }>({
+      query: ({ id, node }) => ({ url: `/messaging/flows/${id}/runs`, params: node ? { node } : {} }),
+      providesTags: (_r, _e, { id }) => [{ type: 'Flows', id }],
+    }),
     /** How many leads the conditions reach right now on the channel (the form's live count). */
     previewAutomationAudience: build.mutation<
       ApiResponse<{ matching: number; final: number; excluded: { optedOut: number; invalid: number; duplicate: number } }>,
@@ -349,6 +380,12 @@ export const {
   useUpdateAutomationMutation,
   useDeleteAutomationMutation,
   usePreviewAutomationAudienceMutation,
+  useListFlowsQuery,
+  useGetFlowQuery,
+  useCreateFlowMutation,
+  useUpdateFlowMutation,
+  useDeleteFlowMutation,
+  useListFlowRunsQuery,
   useListStaffAlertsQuery,
   useUpdateStaffAlertMutation,
   useCreateStaffAlertMutation,

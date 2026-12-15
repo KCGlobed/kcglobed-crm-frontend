@@ -2509,3 +2509,105 @@ export interface ReportRun {
   finishedAt: string | null
   createdAt: string
 }
+
+/* ---------- Communication → Automation → Workflows (apps/messaging/flows.py) ---------- */
+
+export type FlowChannel = 'sms' | 'whatsapp' | 'email'
+
+export interface FlowTemplateRef {
+  _id: string
+  name: string
+  isActive: boolean
+  dltType?: 'implicit' | 'explicit' | 'promo' | null
+  variableCount: number
+}
+
+/** What a step has done: leads that entered it, and its messages by status */
+export interface FlowNodeStats {
+  runs: number
+  sent: number
+  delivered: number
+  scheduled: number
+  failed: number
+  cancelled: number
+}
+
+/** One step: the stage (+ sub-stage, or any) it waits for, the wait after the stage change, and up to three templates */
+export interface FlowNodeDoc {
+  _id: string
+  stage: { _id: string; name: string; color?: string | null } | null
+  subStage: { _id: string; name: string } | null
+  delayMinutes: number
+  delayText?: string | null
+  sms: { template: FlowTemplateRef | null; variables: string[] }
+  whatsapp: { template: FlowTemplateRef | null; variables: string[] }
+  email: { template: FlowTemplateRef | null }
+  conditions: FilterCondition[]
+  isActive: boolean
+  position: { x: number; y: number }
+  runCount: number
+  lastRunAt?: string | null
+  stats?: FlowNodeStats | null
+}
+
+export interface FlowSummary {
+  _id: string
+  name: string
+  description?: string | null
+  isActive: boolean
+  nodeCount: number
+  runCount?: number
+  lastRunAt?: string | null
+  createdBy?: string | null
+  updatedBy?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface FlowDoc extends FlowSummary {
+  nodes: FlowNodeDoc[]
+  /** a link: the target step fires only for leads coming from the source step's stage */
+  edges: { _id: string; source: string; target: string }[]
+}
+
+/** A step as the canvas saves it: an existing one by `_id`, a new one by the `key` the links use */
+export interface FlowNodeBody {
+  _id?: string
+  key: string
+  stage: string
+  subStage: string | null
+  delayMinutes: number
+  sms: { template: string | null; variables: string[] }
+  whatsapp: { template: string | null; variables: string[] }
+  email: { template: string | null }
+  conditions: FilterCondition[]
+  isActive: boolean
+  position: { x: number; y: number }
+}
+
+export interface FlowBody {
+  name?: string
+  description?: string | null
+  isActive?: boolean
+  nodes?: FlowNodeBody[]
+  edges?: { source: string; target: string }[]
+}
+
+export type FlowRunStatus = 'sent' | 'waiting' | 'partial' | 'failed' | 'cancelled' | 'skipped'
+
+/** A lead entering a step: where it came from, what was sent (live status) and what was skipped */
+export interface FlowRunDoc {
+  _id: string
+  event: string
+  eventLabel: string
+  lead: { _id: string; name: string; leadNo: string }
+  node: { _id: string; stage: string | null; subStage: string | null } | null
+  fromStage?: string | null
+  toStage?: string | null
+  dueAt?: string | null
+  actor?: string | null
+  status: FlowRunStatus
+  skipped: Partial<Record<FlowChannel, string>>
+  messages: { _id: string; channel: FlowChannel; template?: string | null; status: string; error?: string | null; scheduledAt?: string | null; sentAt?: string | null }[]
+  createdAt: string
+}

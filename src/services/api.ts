@@ -112,6 +112,7 @@ const crmApi = createApi({
     'SavedTexts',
     'MessageAssets',
     'Automations',
+    'Flows',
     'StaffAlerts',
     'Campaigns',
     'MetaIntegration',
