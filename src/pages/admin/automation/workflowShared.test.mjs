@@ -193,6 +193,19 @@ describe('waitMinutes', () => {
   })
 })
 
+describe('startSummary: Lead details updated', () => {
+  test('names the watched fields, or says any field', () => {
+    assert.equal(startSummary({ trigger: 'event', events: ['lead_updated'], fields: [], schedule: {} }), 'When: Details updated (any field)')
+    assert.equal(
+      startSummary({ trigger: 'event', events: ['lead_updated'], fields: ['mobile', 'customFields.course'], schedule: {} }),
+      'When: Details updated (Mobile, course)',
+    )
+  })
+  test('a new Start watches no field yet', () => {
+    assert.deepEqual(blankData('start').fields, [])
+  })
+})
+
 describe('startSummary (the Start card in a line)', () => {
   const at = new Date(2026, 11, 16, 10, 0).toISOString()
   test('lead events, in a fixed order', () => {

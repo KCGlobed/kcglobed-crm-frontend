@@ -130,6 +130,7 @@ const toStep = (n: FlowNodeDoc): StepNode => {
       id: n._id,
       trigger: n.trigger ?? "event",
       events: n.events ?? [],
+      fields: n.fields ?? [],
       schedule: n.schedule ?? blank.schedule,
       nextRunAt: n.nextRunAt ?? null,
       conditions: n.conditions ?? [],
@@ -220,6 +221,7 @@ function toBody(n: StepNode, audience: FlowAudience): FlowNodeBody {
       ...base,
       trigger: d.trigger,
       events: d.events,
+      fields: d.events.includes("lead_updated") ? d.fields : [],
       schedule: d.trigger === "schedule" ? d.schedule : null,
       conditions: d.conditions,
     };

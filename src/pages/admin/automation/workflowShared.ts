@@ -30,6 +30,8 @@ export type StepData = {
   /** Start: how leads come in */
   trigger: FlowStartTrigger
   events: FlowEvent[]
+  /** Start on "Lead details updated": the lead fields it watches ([] = any field) */
+  fields: string[]
   schedule: FlowSchedule
   nextRunAt?: string | null
   /** If / Else: the lead conditions, all must match */
@@ -89,12 +91,13 @@ export const EVENT_LABELS: Record<FlowEvent, string> = {
   stage_changed: 'A lead’s stage or sub-stage changes',
   re_enquired: 'A lead re-enquires',
   lead_assigned: 'A lead is assigned to a counsellor',
+  lead_updated: 'A lead’s details are updated (name, mobile, email, course, source …)',
   partner_created: 'A new partner lead is added',
   partner_stage_changed: 'A partner lead’s stage changes',
 }
 /** The events a Start can listen to, per audience (a counsellor's: a student lead was assigned to them) */
 export const AUDIENCE_EVENTS: Record<FlowAudience, FlowEvent[]> = {
-  leads: ['lead_created', 'stage_changed', 're_enquired', 'lead_assigned'],
+  leads: ['lead_created', 'stage_changed', 're_enquired', 'lead_assigned', 'lead_updated'],
   partners: ['partner_created', 'partner_stage_changed'],
   counsellors: ['lead_assigned'],
 }
@@ -112,6 +115,7 @@ export function blankData(kind: FlowNodeType, audience: FlowAudience = 'leads'):
     kind,
     trigger: 'event',
     events: kind === 'start' ? [AUDIENCE_EVENTS[audience][0]] : [],
+    fields: [],
     schedule: { recurrence: 'daily', at: null, weekdays: [], ends: 'never', endOn: null, endAfter: null },
     conditions: [],
     sameStage: false,
@@ -216,7 +220,7 @@ const STOP_RULE_SHORT: Record<FlowStopRule, string> = {
 }
 
 /** How a Start brings leads in, in a line: "New lead · Stage change", "Every day at 10:00", "Run now" */
-export function startSummary(d: Pick<StepData, 'trigger' | 'events' | 'schedule'>, audience: FlowAudience = 'leads'): string {
+export function startSummary(d: Pick<StepData, 'trigger' | 'events' | 'schedule'> & { fields?: string[] }, audience: FlowAudience = 'leads'): string {
   const everyone = `every live ${AUDIENCE_LOOK[audience].noun}`
   if (d.trigger === 'manual') return `When you press Run now: ${everyone}`
   if (d.trigger === 'schedule') {
@@ -238,12 +242,35 @@ export function startSummary(d: Pick<StepData, 'trigger' | 'events' | 'schedule'
     stage_changed: 'Stage change',
     re_enquired: 'Re-enquiry',
     lead_assigned: audience === 'counsellors' ? 'A lead is assigned to them' : 'Lead assigned',
+    lead_updated: d.fields?.length ? `Details updated (${d.fields.map(fieldLabel).join(', ')})` : 'Details updated (any field)',
     partner_created: 'New partner lead',
     partner_stage_changed: 'Partner stage change',
   }
   const events = AUDIENCE_EVENTS[audience].filter((e) => d.events.includes(e))
   return events.length ? `When: ${events.map((e) => short[e]).join(' · ')}` : 'When: pick an event'
 }
+
+/** The lead fields a "Lead details updated" Start can watch, as the server names them (custom: customFields.<key>) */
+export const LEAD_UPDATE_FIELD_LABELS: Record<string, string> = {
+  firstName: 'First name',
+  lastName: 'Last name',
+  mobile: 'Mobile',
+  altMobile: 'Alternate mobile',
+  email: 'Email',
+  city: 'City',
+  state: 'State',
+  country: 'Country',
+  programInterest: 'Program / course',
+  source: 'Lead source',
+  cohort: 'Cohort',
+  track: 'Track',
+  status: 'Status',
+  tags: 'Tags',
+  consent: 'Consent',
+  utm: 'UTM',
+  referral: 'Referral',
+}
+export const fieldLabel = (key: string) => LEAD_UPDATE_FIELD_LABELS[key] ?? key.replace(/^customFields\./, '')
 
 /** The answer a new link out of an If / Else gets: Yes first, then No, then Yes again (it can be flipped on the link) */
 export function nextBranch(used: (FlowBranch | null)[]): FlowBranch {

@@ -1204,6 +1204,14 @@ function StartSettings({
               </FormField>
             )}
 
+            {data.trigger === "event" && data.events.includes("lead_updated") && (
+              <WatchedFields
+                value={data.fields}
+                onChange={(fields) => onChange({ fields })}
+                error={errors.fields}
+              />
+            )}
+
             {data.trigger === "schedule" && (
               <div className="space-y-2">
                 <ScheduleFields
@@ -1893,5 +1901,64 @@ export function RunsList({
         <RunRow key={run._id} run={run} />
       ))}
     </ul>
+  );
+}
+
+/**
+ * Start on "Lead details updated": which lead fields it watches. None ticked = any field; a change to a field it
+ * does not watch brings nobody in. Custom lead fields come from Masters.
+ */
+function WatchedFields({
+  value,
+  onChange,
+  error,
+}: {
+  value: string[];
+  onChange: (fields: string[]) => void;
+  error?: string;
+}) {
+  const { data } = useFlowOptionsQuery();
+  const options = data?.data.leadUpdateFields ?? [];
+  const toggle = (key: string, on: boolean) =>
+    onChange(on ? [...value, key] : value.filter((k) => k !== key));
+  return (
+    <FormField
+      label="Which fields"
+      error={error}
+      hint={
+        value.length
+          ? `Only a change to ${value.length === 1 ? "this field" : "one of these fields"} brings the lead in.`
+          : "None ticked: a change to any field brings the lead in. A stage change has its own event."
+      }
+    >
+      <div className="max-h-56 space-y-1.5 overflow-y-auto rounded-md border border-slate-200 p-2">
+        {options.length === 0 && (
+          <p className="text-xs text-slate-500">Loading fields…</p>
+        )}
+        {options.map((f) => (
+          <label
+            key={f.value}
+            className="flex items-center gap-2 text-xs text-slate-700"
+          >
+            <input
+              type="checkbox"
+              className="h-3.5 w-3.5 accent-emerald-600"
+              checked={value.includes(f.value)}
+              onChange={(ev) => toggle(f.value, ev.target.checked)}
+            />
+            {f.label}
+          </label>
+        ))}
+      </div>
+      {value.length > 0 && (
+        <button
+          type="button"
+          className="mt-1 text-[11px] font-medium text-brand-600 hover:underline"
+          onClick={() => onChange([])}
+        >
+          Clear: watch any field
+        </button>
+      )}
+    </FormField>
   );
 }

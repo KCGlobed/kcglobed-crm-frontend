@@ -2565,7 +2565,7 @@ export interface FlowNodeStats {
 export type FlowNodeType = 'start' | 'condition' | 'send' | 'wait'
 /** How a Start step brings leads in: on a lead event, on a schedule (every live lead), or by "Run now" */
 export type FlowStartTrigger = 'event' | 'schedule' | 'manual'
-export type FlowEvent = 'stage_changed' | 'lead_created' | 're_enquired' | 'lead_assigned' | 'partner_created' | 'partner_stage_changed'
+export type FlowEvent = 'stage_changed' | 'lead_created' | 're_enquired' | 'lead_assigned' | 'lead_updated' | 'partner_created' | 'partner_stage_changed'
 /** Who a workflow is for, picked on its Start: student leads, Channel Partner leads, or counsellors (staff users) */
 export type FlowAudience = 'leads' | 'partners' | 'counsellors'
 /** A counsellor's CRM notification on a Send step (the bell); {first_name}, {lead_name} … are filled per counsellor */
@@ -2624,6 +2624,8 @@ export interface FlowNodeDoc {
   type: FlowNodeType
   trigger: FlowStartTrigger | null
   events: FlowEvent[]
+  /** Start on "Lead details updated": the lead fields it watches (none = any field) */
+  fields?: string[]
   schedule: FlowSchedule | null
   nextRunAt?: string | null
   conditions: FilterCondition[]
@@ -2679,6 +2681,7 @@ export interface FlowNodeBody {
   type: FlowNodeType
   trigger?: FlowStartTrigger
   events?: FlowEvent[]
+  fields?: string[]
   schedule?: FlowSchedule | null
   conditions?: FilterCondition[]
   sameStage?: boolean

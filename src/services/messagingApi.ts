@@ -215,7 +215,15 @@ export const messagingApi = api.injectEndpoints({
       invalidatesTags: (_r, error, id) => (error ? [] : [{ type: 'Flows', id }]),
     }),
     /** A counsellor workflow's If / Else fields and the values its templates can be filled with. */
-    flowOptions: build.query<ApiResponse<{ staffFields: FilterField[]; staffValues: { value: string; label: string }[] }>, void>({
+    flowOptions: build.query<
+      ApiResponse<{
+        staffFields: FilterField[]
+        staffValues: { value: string; label: string }[]
+        /** the lead fields a "Lead details updated" Start can watch (custom ones as customFields.<key>) */
+        leadUpdateFields?: { value: string; label: string }[]
+      }>,
+      void
+    >({
       query: () => '/messaging/flows/options',
     }),
     /** A Start's live hints: how many its conditions let in now, and its schedule's next runs. */
