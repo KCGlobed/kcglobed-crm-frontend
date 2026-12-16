@@ -21,7 +21,7 @@ export const MODULES: { key: ModuleKey; label: string; slice1: boolean; children
   { key: 'payments', label: 'Payments', slice1: false },
   { key: 'loans', label: 'Education Loans', slice1: false },
   { key: 'communications', label: 'Communication', slice1: false },
-  { key: 'automation', label: 'Automation', slice1: false },
+  { key: 'automation', label: 'Automation', slice1: true },
   { key: 'reports', label: 'Reports', slice1: false },
   { key: 'users', label: 'Users & Access', slice1: true },
   { key: 'teams', label: 'Teams', slice1: true },

@@ -2548,9 +2548,12 @@ export interface FlowTemplateRef {
   variableCount: number
 }
 
-/** What a step has done: leads that entered it, and its messages by status */
+/** What a step has done: leads that passed it, its Yes / No answers, leads waiting in it, and its messages by status */
 export interface FlowNodeStats {
   runs: number
+  yes: number
+  no: number
+  waiting: number
   sent: number
   delivered: number
   scheduled: number
@@ -2558,17 +2561,84 @@ export interface FlowNodeStats {
   cancelled: number
 }
 
-/** One step: the stage (+ sub-stage, or any) it waits for, the wait after the stage change, and up to three templates */
+/** The blocks of a workflow: where leads come in, a yes / no question, the messages, a pause */
+export type FlowNodeType = 'start' | 'condition' | 'send' | 'wait'
+/** How a Start step brings leads in: on a lead event, on a schedule (every live lead), or by "Run now" */
+export type FlowStartTrigger = 'event' | 'schedule' | 'manual'
+export type FlowEvent = 'stage_changed' | 'lead_created' | 're_enquired' | 'lead_assigned' | 'partner_created' | 'partner_stage_changed'
+/** Who a workflow is for, picked on its Start: student leads, Channel Partner leads, or counsellors (staff users) */
+export type FlowAudience = 'leads' | 'partners' | 'counsellors'
+/** A counsellor's CRM notification on a Send step (the bell); {first_name}, {lead_name} … are filled per counsellor */
+export interface FlowNotification {
+  title: string
+  text: string
+}
+export type FlowRecurrence = 'once' | 'daily' | 'weekly' | 'monthly'
+export interface FlowSchedule {
+  recurrence: FlowRecurrence
+  /** the first run, ISO date-time */
+  at: string | null
+  /** weekly: 0 = Monday … 6 = Sunday */
+  weekdays: number[]
+  /** a repeating schedule stops: never, after a date (endOn, YYYY-MM-DD), or after endAfter runs */
+  ends?: FlowScheduleEnd
+  endOn?: string | null
+  endAfter?: number | null
+}
+export type FlowScheduleEnd = 'never' | 'on' | 'after'
+
+/** What a workflow's Rules can stop a run on */
+export type FlowStopRule = 'stage_changed' | 'won' | 'opted_out' | 'replied'
+/** A workflow's Rules: they hold for every step of it */
+export interface FlowRules {
+  /** Send steps send only inside this window (local time; days 0 = Monday … 6 = Sunday) */
+  window: { enabled: boolean; from: string; to: string; days: number[] }
+  /** a Send step reached outside the window: wait for the next opening, or go on without sending */
+  outside: 'next' | 'skip'
+  /** YYYY-MM-DD: nobody comes in before / after */
+  activeFrom: string | null
+  activeTill: string | null
+  /** every time the Start fires, or only the first time ever */
+  repeat: 'every' | 'once'
+  /** Send steps reaching one person a day, across the workflow; null = no limit */
+  dailyLimit: number | null
+  /** one Send step reaches the same person at most once in this many hours (0 = no check) */
+  gapHours: number
+  stopIf: FlowStopRule[]
+}
+/** The editor's live hints for a Start: who its conditions let in now, the next runs of its schedule */
+export interface FlowPreview {
+  noun: string
+  count: number | null
+  conditionsError: string | null
+  nextRuns: string[]
+  scheduleError: string | null
+}
+
+/**
+ * One step. Every field is always there; the ones of its `type` are used: Start (trigger, events, schedule),
+ * If / Else (conditions, sameStage, noWork), Send (sms, whatsapp, email), Wait (delayMinutes).
+ */
 export interface FlowNodeDoc {
   _id: string
-  stage: { _id: string; name: string; color?: string | null } | null
-  subStage: { _id: string; name: string } | null
-  delayMinutes: number
-  delayText?: string | null
+  type: FlowNodeType
+  trigger: FlowStartTrigger | null
+  events: FlowEvent[]
+  schedule: FlowSchedule | null
+  nextRunAt?: string | null
+  conditions: FilterCondition[]
+  /** If / Else: the lead's stage didn't change since its last message (or since it came in) */
+  sameStage: boolean
+  /** If / Else: nobody worked on the lead since its last message (or since it came in) */
+  noWork: boolean
   sms: { template: FlowTemplateRef | null; variables: string[] }
   whatsapp: { template: FlowTemplateRef | null; variables: string[] }
   email: { template: FlowTemplateRef | null }
-  conditions: FilterCondition[]
+  notification: FlowNotification
+  delayMinutes: number
+  delayText?: string | null
+  /** Wait: then on to this time of day ('HH:MM'), delayMinutes being whole days */
+  atTime?: string | null
   isActive: boolean
   position: { x: number; y: number }
   runCount: number
@@ -2576,13 +2646,19 @@ export interface FlowNodeDoc {
   stats?: FlowNodeStats | null
 }
 
+export type FlowBranch = 'yes' | 'no'
+
 export interface FlowSummary {
   _id: string
   name: string
   description?: string | null
   isActive: boolean
+  audience: FlowAudience
+  rules: FlowRules
   nodeCount: number
   runCount?: number
+  /** leads waiting in a Wait step right now */
+  waitingCount?: number
   lastRunAt?: string | null
   createdBy?: string | null
   updatedBy?: string | null
@@ -2592,21 +2668,27 @@ export interface FlowSummary {
 
 export interface FlowDoc extends FlowSummary {
   nodes: FlowNodeDoc[]
-  /** a link: the target step fires only for leads coming from the source step's stage */
-  edges: { _id: string; source: string; target: string }[]
+  /** a link between two steps; out of an If / Else it says which answer it follows */
+  edges: { _id: string; source: string; target: string; branch: FlowBranch | null }[]
 }
 
 /** A step as the canvas saves it: an existing one by `_id`, a new one by the `key` the links use */
 export interface FlowNodeBody {
   _id?: string
   key: string
-  stage: string
-  subStage: string | null
-  delayMinutes: number
-  sms: { template: string | null; variables: string[] }
-  whatsapp: { template: string | null; variables: string[] }
-  email: { template: string | null }
-  conditions: FilterCondition[]
+  type: FlowNodeType
+  trigger?: FlowStartTrigger
+  events?: FlowEvent[]
+  schedule?: FlowSchedule | null
+  conditions?: FilterCondition[]
+  sameStage?: boolean
+  noWork?: boolean
+  sms?: { template: string | null; variables: string[] }
+  whatsapp?: { template: string | null; variables: string[] }
+  email?: { template: string | null }
+  notification?: FlowNotification
+  delayMinutes?: number
+  atTime?: string | null
   isActive: boolean
   position: { x: number; y: number }
 }
@@ -2615,25 +2697,35 @@ export interface FlowBody {
   name?: string
   description?: string | null
   isActive?: boolean
+  audience?: FlowAudience
+  rules?: FlowRules
   nodes?: FlowNodeBody[]
-  edges?: { source: string; target: string }[]
+  edges?: { source: string; target: string; branch?: FlowBranch | null }[]
 }
 
-export type FlowRunStatus = 'sent' | 'waiting' | 'partial' | 'failed' | 'cancelled' | 'skipped'
+export type FlowRunStatus = 'running' | 'waiting' | 'done' | 'stopped'
 
-/** A lead entering a step: where it came from, what was sent (live status) and what was skipped */
+/** One lead's way through a workflow: the steps it passed (with their answers), where it waits, what it was sent */
 export interface FlowRunDoc {
   _id: string
   event: string
   eventLabel: string
-  lead: { _id: string; name: string; leadNo: string }
-  node: { _id: string; stage: string | null; subStage: string | null } | null
+  /** who went through it: a student lead, a partner lead (its firm name) or a counsellor (leadNo = designation) */
+  lead: { _id: string | null; name: string; leadNo: string; kind: FlowAudience }
+  /** a counsellor's run from "a lead was assigned": that student lead */
+  aboutLead?: { _id: string; name: string; leadNo: string } | null
+  status: FlowRunStatus
+  stopReason?: string | null
+  /** while waiting: when it goes on */
+  dueAt?: string | null
+  node: { _id: string; type: FlowNodeType } | null
   fromStage?: string | null
   toStage?: string | null
-  dueAt?: string | null
   actor?: string | null
-  status: FlowRunStatus
   skipped: Partial<Record<FlowChannel, string>>
-  messages: { _id: string; channel: FlowChannel; template?: string | null; status: string; error?: string | null; scheduledAt?: string | null; sentAt?: string | null }[]
+  /** a branch of a link that fanned out to several steps */
+  isBranch: boolean
+  steps: { node: string | null; type: FlowNodeType | null; result: string; note?: string | null; at: string }[]
+  messages: { _id: string; channel: FlowChannel | 'notification'; template?: string | null; status: string; error?: string | null; scheduledAt?: string | null; sentAt?: string | null }[]
   createdAt: string
 }

@@ -2,10 +2,14 @@ import { api } from './api'
 import type {
   ApiListResponse,
   ApiResponse,
+  FilterField,
   AutomationBody,
+  FlowAudience,
   FlowBody,
   FlowDoc,
+  FlowPreview,
   FlowRunDoc,
+  FlowSchedule,
   FlowSummary,
   AutomationRow,
   CampaignPreview,
@@ -183,7 +187,7 @@ export const messagingApi = api.injectEndpoints({
       query: (id) => ({ url: `/messaging/automations/${id}`, method: 'DELETE' }),
       invalidatesTags: (_r, error) => (error ? [] : ['Automations', 'Campaigns']),
     }),
-    /** Communication → Automation → Workflows: node-based automations, one step per stage. */
+    /** Communication → Automation → Workflows: automations built from Start, If / Else, Send and Wait steps. */
     listFlows: build.query<ApiResponse<FlowSummary[]>, void>({
       query: () => '/messaging/flows',
       providesTags: ['Flows'],
@@ -205,7 +209,20 @@ export const messagingApi = api.injectEndpoints({
       query: (id) => ({ url: `/messaging/flows/${id}`, method: 'DELETE' }),
       invalidatesTags: (_r, error) => (error ? [] : ['Flows']),
     }),
-    /** The latest leads that entered the workflow (or one step), with what each was sent. */
+    /** "Run now": the workflow's Start steps set to run by hand bring every live lead in (in the background). */
+    runFlowNow: build.mutation<ApiResponse<{ _id: string; name: string; starts: number; leads: number }>, string>({
+      query: (id) => ({ url: `/messaging/flows/${id}/run`, method: 'POST' }),
+      invalidatesTags: (_r, error, id) => (error ? [] : [{ type: 'Flows', id }]),
+    }),
+    /** A counsellor workflow's If / Else fields and the values its templates can be filled with. */
+    flowOptions: build.query<ApiResponse<{ staffFields: FilterField[]; staffValues: { value: string; label: string }[] }>, void>({
+      query: () => '/messaging/flows/options',
+    }),
+    /** A Start's live hints: how many its conditions let in now, and its schedule's next runs. */
+    flowPreview: build.query<ApiResponse<FlowPreview>, { audience: FlowAudience; conditions: FilterCondition[]; schedule?: FlowSchedule | null }>({
+      query: (body) => ({ url: '/messaging/flows/preview', method: 'POST', body }),
+    }),
+    /** The latest leads that went through the workflow (or one step), with the steps they passed and what they were sent. */
     listFlowRuns: build.query<ApiResponse<FlowRunDoc[]>, { id: string; node?: string }>({
       query: ({ id, node }) => ({ url: `/messaging/flows/${id}/runs`, params: node ? { node } : {} }),
       providesTags: (_r, _e, { id }) => [{ type: 'Flows', id }],
@@ -385,6 +402,9 @@ export const {
   useCreateFlowMutation,
   useUpdateFlowMutation,
   useDeleteFlowMutation,
+  useRunFlowNowMutation,
+  useFlowOptionsQuery,
+  useFlowPreviewQuery,
   useListFlowRunsQuery,
   useListStaffAlertsQuery,
   useUpdateStaffAlertMutation,

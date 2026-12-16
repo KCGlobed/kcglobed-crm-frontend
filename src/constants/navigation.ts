@@ -15,6 +15,7 @@ import {
   Target,
   UserCog,
   Users,
+  Workflow,
 } from 'lucide-react'
 import type { ActionKey, ModuleKey } from '../types/models'
 import { can } from './permissions'
@@ -62,9 +63,12 @@ export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
     items: [
       { label: 'Users & Access', path: '/app/admin/users', module: 'users', icon: UserCog },
       { label: 'Teams', path: '/app/admin/teams', module: 'teams', icon: Users },
-      // also the Partnership Manager's (Channel Partners Communication "edit"): Automation / Bulk sends → Channel Partners
+      // also the Partnership Manager's (Channel Partners Communication "edit"): Bulk sends → Channel Partners
       { label: 'Communication', path: '/app/admin/messaging', module: 'communications', action: 'edit',
         or: { module: 'consultants.communication', action: 'edit' }, icon: MessageSquareText },
+      // its own module: lead automations, workflows, team alerts; also the Partnership Manager's partner automations
+      { label: 'Automation', path: '/app/admin/automation', module: 'automation',
+        or: { module: 'consultants.communication', action: 'edit' }, icon: Workflow },
       { label: 'Round Robin', path: '/app/admin/round-robin', module: 'round_robin', icon: Shuffle },
       { label: 'Masters', path: '/app/admin/masters', module: 'masters', icon: Settings2 },
       { label: 'Activity Log', path: '/app/admin/audit', module: 'audit', icon: ShieldCheck },

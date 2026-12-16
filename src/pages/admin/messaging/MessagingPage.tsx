@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Download, Mail, MessageCircle, Pause, Play, Plus, RefreshCw, Search, Square, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -18,7 +18,7 @@ import {
 import { statusTone } from '../../../lib/status'
 import { useCurrentUser } from '../../../app/hooks'
 import { can } from '../../../constants/permissions'
-import { CpAutomationsPanel, CpBulkSendsPanel } from '../../consultants/CpCommunicationPanels'
+import { CpBulkSendsPanel } from '../../consultants/CpCommunicationPanels'
 import { ConfirmDialog } from '../../../components/ui/feedback'
 import { PageHeader, Tabs } from '../../../components/ui/misc'
 import { Badge } from '../../../components/ui/Badge'
@@ -35,7 +35,6 @@ import { Highlight } from '../../../components/ui/Highlight'
 import type { CampaignRow, MessageStep, MessageTemplate, MetricStatus, TemplateUse } from '../../../types/models'
 import { TEMPLATE_USES, placeholdersFor, templateUseLabel } from '../../../lib/templateUse'
 import { DLT_VARIABLES } from '../../../lib/smsTemplate'
-import { AutomationsTab } from './AutomationsTab'
 import { MetricCell, ReasonBreakdown } from './deliveryMetrics'
 import { REASON_STATUS_LABELS, STATUS_COLUMNS, metricsOf } from './deliveryStatus'
 import { CallingTab } from './CallingTab'
@@ -883,14 +882,12 @@ function CampaignsTab() {
 
 type Audience = 'students' | 'partners'
 
-// each tab with the one line that says what it is for. `split`: Automation and Bulk sends hold a Student Leads part and
-// a Channel Partners part (Communication phase 3), picked with ?for=partners — the student part for Communication
-// "edit" on the student leads, the partner part for Communication "edit" on Channel Partners. The other tabs are the
-// student side's only.
+// each tab with the one line that says what it is for. `split`: Bulk sends holds a Student Leads part and a Channel
+// Partners part (Communication phase 3), picked with ?for=partners — the student part for Communication "edit" on the
+// student leads, the partner part for Communication "edit" on Channel Partners. The other tabs are the student side's
+// only. Automation is its own module now (AutomationPage, /app/admin/automation).
 const PAGE_TABS: { key: string; label: string; hint: string; partnersHint?: string; superAdminOnly?: boolean; split?: boolean }[] = [
   { key: 'templates', label: 'Templates', hint: 'The SMS, email and WhatsApp messages you can send to leads.' },
-  { key: 'automations', label: 'Automation', split: true, hint: 'Messages that go out on their own, and the alerts your team gets.',
-    partnersHint: 'Channel Partners: a template that goes out on its own when a partner lead reaches a stage — straight away or later. Partner leads only, never the student leads.' },
   { key: 'notifications', label: 'Notifications', hint: 'Every alert and email the CRM sends — to your team, to new accounts and to leads — with its channels, wording and on/off switch.' },
   { key: 'campaigns', label: 'Bulk sends', split: true, hint: 'Messages sent to many leads at once, with how each one went.',
     partnersHint: 'Channel Partners: messages sent to many partner leads at once (started from Partner Leads: tick leads → Send message), with how each one went.' },
@@ -899,17 +896,19 @@ const PAGE_TABS: { key: string; label: string; hint: string; partnersHint?: stri
   { key: 'calling', label: 'Calling', hint: 'The dialer: counsellors as agents, inbound number routing, webhooks and the call log.', superAdminOnly: true },
 ]
 // the separate Partner tabs this page had before: an old link opens the same part
-const OLD_PARTNER_TABS: Record<string, string> = { 'cp-automations': 'automations', 'cp-campaigns': 'campaigns' }
+const OLD_PARTNER_TABS: Record<string, string> = { 'cp-campaigns': 'campaigns' }
+// the Automation tab this page had before (student and partner parts): an old link opens the Automation module
+const OLD_AUTOMATION_TABS = ['automations', 'cp-automations']
 const AUDIENCES: { key: Audience; label: string }[] = [
   { key: 'students', label: 'Student Leads' },
   { key: 'partners', label: 'Channel Partners' },
 ]
 
 /**
- * Admin: SMS / email / WhatsApp templates, automations, bulk-send reports and the dialer set-up (Go-live §8, GL-39).
- * Automation and Bulk sends each have a Student Leads and a Channel Partners part. A Partnership Manager (Channel
- * Partners only) sees just Automation and Bulk sends, with the partner part; a student-side admin without Channel
- * Partners access, everything as before (no Student / Partner switch).
+ * Admin: SMS / email / WhatsApp templates, notifications, bulk-send reports and the dialer set-up (Go-live §8, GL-39).
+ * Bulk sends has a Student Leads and a Channel Partners part. A Partnership Manager (Channel Partners only) sees just
+ * Bulk sends, with the partner part; a student-side admin without Channel Partners access, everything as before (no
+ * Student / Partner switch). Automation lives in its own module (/app/admin/automation).
  */
 export default function MessagingPage() {
   const user = useCurrentUser()
@@ -918,7 +917,7 @@ export default function MessagingPage() {
   const tabs = PAGE_TABS.filter(
     (t) => (students || (t.split && partners)) && (!t.superAdminOnly || user?.isSuperAdmin)
   )
-  // the open tab (and part) live in the URL (?tab=automations&for=partners): a refresh or a shared link opens the same
+  // the open tab (and part) live in the URL (?tab=campaigns&for=partners): a refresh or a shared link opens the same
   const [params, setParams] = useSearchParams()
   const first = tabs[0]?.key ?? 'templates'
   const asked = params.get('tab') ?? ''
@@ -928,11 +927,15 @@ export default function MessagingPage() {
   const audience: Audience = current?.split && partners && (wantsPartners || !students) ? 'partners' : 'students'
   const setTab = (key: string) => setParams(key === first ? {} : { tab: key }, { replace: true })
   const setAudience = (a: Audience) => setParams(a === 'partners' ? { tab, for: 'partners' } : tab === first ? {} : { tab }, { replace: true })
+  if (OLD_AUTOMATION_TABS.includes(asked)) {
+    const toPartners = asked === 'cp-automations' || params.get('for') === 'partners'
+    return <Navigate to={toPartners ? '/app/admin/automation?for=partners' : '/app/admin/automation'} replace />
+  }
   return (
     <>
       <PageHeader
         title="SMS, Email & WhatsApp"
-        description={students ? 'Message templates, automatic messages and bulk sends to your leads.' : 'Bulk sends and automatic messages to partner leads.'}
+        description={students ? 'Message templates, notifications and bulk sends to your leads.' : 'Bulk sends to partner leads.'}
       />
       {can(user, 'communications', 'view') && <CreditsStrip />}
       <Tabs tabs={tabs.map(({ key, label }) => ({ key, label }))} active={tab} onChange={setTab} />
@@ -961,8 +964,6 @@ export default function MessagingPage() {
       <div className="mt-3">
         {tab === 'templates' ? (
           <TemplatesTab />
-        ) : tab === 'automations' ? (
-          audience === 'partners' ? <CpAutomationsPanel /> : <AutomationsTab />
         ) : tab === 'campaigns' && audience === 'partners' ? (
           <CpBulkSendsPanel />
         ) : tab === 'notifications' ? (

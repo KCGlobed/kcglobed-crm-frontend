@@ -8,10 +8,21 @@ import { FormField, Input, Switch } from '../../../components/ui/fields'
 import { Modal } from '../../../components/ui/Modal'
 import { formatDateTime, parseApiError } from '../../../lib/utils'
 import { useCreateFlowMutation, useDeleteFlowMutation, useListFlowsQuery, useUpdateFlowMutation } from '../../../services/messagingApi'
-import type { FlowSummary } from '../../../types/models'
-import { workflowPath } from './workflowShared'
+import type { FlowAudience, FlowNodeBody, FlowSummary } from '../../../types/models'
+import { AUDIENCE_EVENTS, AUDIENCE_LOOK, FLOW_AUDIENCES, workflowPath } from './workflowShared'
 
-/** Communication → Automation → Workflows: the node-based automations, each opened on its own canvas page. */
+/** Automation → Workflows: the node-based automations, each opened on its own canvas page. */
+
+/** A new workflow opens with a Start listening to its audience's first event (a new lead, a new partner lead …) */
+const newStart = (audience: FlowAudience): FlowNodeBody => ({
+  key: 'start',
+  type: 'start',
+  trigger: 'event',
+  events: [AUDIENCE_EVENTS[audience][0]],
+  isActive: true,
+  position: { x: 0, y: 0 },
+})
+
 export function WorkflowsList({ editable, creating, onCreateClose, onNew }: { editable: boolean; creating: boolean; onCreateClose: () => void; onNew: () => void }) {
   const navigate = useNavigate()
   const { data, isLoading } = useListFlowsQuery(undefined, { pollingInterval: 30000 })
@@ -53,7 +64,7 @@ export function WorkflowsList({ editable, creating, onCreateClose, onNew }: { ed
         <EmptyState
           icon={GitBranch}
           title="No workflows yet"
-          description="A workflow is a set of steps, one per lead stage. When a counsellor moves a lead into a step's stage, the step sends its SMS, WhatsApp and email — straight away or after the wait you set."
+          description="A workflow is for students, Channel Partners or counsellors. It starts with a Start (an event, a schedule or Run now), then If / Else steps on any condition, Send steps (SMS, WhatsApp, email, and for counsellors a CRM notification) and Wait steps in between."
           action={editable ? <Button size="sm" onClick={onNew}><Plus className="h-3.5 w-3.5" /> New workflow</Button> : undefined}
         />
       ) : (
@@ -64,11 +75,17 @@ export function WorkflowsList({ editable, creating, onCreateClose, onNew }: { ed
                 <GitBranch className="h-4 w-4" />
               </span>
               <button type="button" className="min-w-0 flex-1 text-left" onClick={() => navigate(workflowPath(row._id))}>
-                <span className="block truncate text-sm font-semibold text-slate-800 hover:text-brand-700">{row.name}</span>
+                <span className="flex items-center gap-2">
+                  <span className="truncate text-sm font-semibold text-slate-800 hover:text-brand-700">{row.name}</span>
+                  <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                    {AUDIENCE_LOOK[row.audience ?? 'leads'].label}
+                  </span>
+                </span>
                 <span className="block truncate text-xs text-slate-500">
                   {[
                     `${row.nodeCount} step${row.nodeCount === 1 ? '' : 's'}`,
                     row.runCount ? `${row.runCount} lead${row.runCount === 1 ? '' : 's'} reached` : null,
+                    row.waitingCount ? `${row.waitingCount} waiting` : null,
                     row.lastRunAt ? `last ${formatDateTime(row.lastRunAt)}` : null,
                     row.description || null,
                   ]
@@ -114,6 +131,7 @@ function NewWorkflowModal({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
   const [create, { isLoading }] = useCreateFlowMutation()
   const [name, setName] = useState('')
+  const [audience, setAudience] = useState<FlowAudience>('leads')
   const [error, setError] = useState<string | undefined>()
 
   const onCreate = async () => {
@@ -122,7 +140,7 @@ function NewWorkflowModal({ onClose }: { onClose: () => void }) {
       return
     }
     try {
-      const res = await create({ name: name.trim(), isActive: false, nodes: [], edges: [] }).unwrap()
+      const res = await create({ name: name.trim(), isActive: false, audience, nodes: [newStart(audience)], edges: [] }).unwrap()
       onClose()
       navigate(workflowPath(res.data._id))
     } catch (err) {
@@ -161,6 +179,33 @@ function NewWorkflowModal({ onClose }: { onClose: () => void }) {
           }}
           onKeyDown={(e) => e.key === 'Enter' && onCreate()}
         />
+      </FormField>
+      <FormField label="Who is it for?" hint="You can change it later on the Start step">
+        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Who the workflow is for">
+          {FLOW_AUDIENCES.map((a) => {
+            const look = AUDIENCE_LOOK[a]
+            const Icon = look.icon
+            const on = audience === a
+            return (
+              <button
+                key={a}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => setAudience(a)}
+                className={
+                  on
+                    ? 'flex flex-col items-center gap-1 rounded-lg border border-brand-500 bg-brand-50 px-2 py-2.5 text-xs text-brand-800'
+                    : 'flex flex-col items-center gap-1 rounded-lg border border-slate-200 px-2 py-2.5 text-xs text-slate-600 hover:border-slate-300'
+                }
+              >
+                <Icon className="h-4 w-4" />
+                <span className="font-semibold">{look.label}</span>
+                <span className="text-center text-[10px] leading-3 opacity-70">{look.hint}</span>
+              </button>
+            )
+          })}
+        </div>
       </FormField>
     </Modal>
   )
