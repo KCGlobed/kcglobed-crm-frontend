@@ -5,6 +5,13 @@ import { can } from '../../../constants/permissions'
 import { CpAutomationsPanel } from '../../consultants/CpCommunicationPanels'
 import { AutomationsTab } from './AutomationsTab'
 
+/**
+ * The owner (2026-12-17): only the Workflows here (a workflow's Start picks Students, Partners or Counsellors). The
+ * Student / Channel Partners switch is hidden, not deleted: true brings it back. A user who may only edit the
+ * Channel Partners communication (no "automation" permission) still gets the partner automations, as before.
+ */
+const SHOW_AUDIENCE_SWITCH = false
+
 type Audience = 'students' | 'partners'
 
 const AUDIENCES: { key: Audience; label: string; hint: string }[] = [
@@ -27,13 +34,21 @@ export default function AutomationPage() {
   const students = can(user, 'automation', 'view')
   const partners = can(user, 'consultants.communication', 'edit')
   const [params, setParams] = useSearchParams()
-  const audience: Audience = partners && (params.get('for') === 'partners' || !students) ? 'partners' : 'students'
+  const audience: Audience =
+    partners && ((SHOW_AUDIENCE_SWITCH && params.get('for') === 'partners') || !students) ? 'partners' : 'students'
   const setAudience = (a: Audience) => setParams(a === 'partners' ? { for: 'partners' } : {}, { replace: true })
   const current = AUDIENCES.find((a) => a.key === audience)
   return (
     <>
-      <PageHeader title="Automation" description="Automatic messages, stage workflows and team alerts." />
-      {students && partners && (
+      <PageHeader
+        title="Automation"
+        description={
+          audience === 'students' && !SHOW_AUDIENCE_SWITCH
+            ? 'Workflows for student leads, Channel Partners and counsellors: what comes in, the checks, the waits and the messages.'
+            : 'Automatic messages, stage workflows and team alerts.'
+        }
+      />
+      {SHOW_AUDIENCE_SWITCH && students && partners && (
         <div role="tablist" aria-label="Leads" className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5" data-testid="automation-audience">
           {AUDIENCES.map((a) => (
             <button
@@ -54,7 +69,7 @@ export default function AutomationPage() {
           ))}
         </div>
       )}
-      <p className="mt-3 text-xs text-slate-500">{current?.hint}</p>
+      {(SHOW_AUDIENCE_SWITCH || audience === 'partners') && <p className="mt-3 text-xs text-slate-500">{current?.hint}</p>}
       <div className="mt-3">{audience === 'partners' ? <CpAutomationsPanel /> : <AutomationsTab />}</div>
     </>
   )

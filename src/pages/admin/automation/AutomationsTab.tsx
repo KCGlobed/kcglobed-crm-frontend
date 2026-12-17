@@ -16,6 +16,11 @@ import { WorkflowsList } from './WorkflowsList'
 
 type View = 'automations' | 'workflows' | 'alerts'
 const VIEWS: View[] = ['automations', 'workflows', 'alerts']
+/**
+ * The owner (2026-12-17): Automation shows only the Workflows. The Lead automations and Team alerts views are hidden,
+ * not deleted — set this to true to bring their tabs back. Hidden ones that are switched On still run on the server.
+ */
+const SHOW_OTHER_VIEWS = false
 
 /**
  * Automation (its own module), student side, in three views: the lead automations (messages that go out on their own), the
@@ -29,7 +34,7 @@ export function AutomationsTab() {
   const editable = can(user, 'automation', 'edit')
   const [params, setParams] = useSearchParams()
   const asked = params.get('view') as View | null
-  const view: View = asked && VIEWS.includes(asked) ? asked : 'automations'
+  const view: View = !SHOW_OTHER_VIEWS ? 'workflows' : asked && VIEWS.includes(asked) ? asked : 'automations'
   const setView = (next: View) => {
     const query = new URLSearchParams(params)
     if (next === 'automations') query.delete('view')
@@ -41,8 +46,8 @@ export function AutomationsTab() {
   const [creatingFlow, setCreatingFlow] = useState(false)
   const [status, setStatus] = useState<StatusFilter>('all')
   const [search, setSearch] = useState('')
-  const { data: automations } = useListAutomationsQuery(undefined, { pollingInterval: 30000 })
-  const { data: alerts } = useListStaffAlertsQuery()
+  const { data: automations } = useListAutomationsQuery(undefined, { pollingInterval: 30000, skip: !SHOW_OTHER_VIEWS })
+  const { data: alerts } = useListStaffAlertsQuery(undefined, { skip: !SHOW_OTHER_VIEWS })
   const { data: flows } = useListFlowsQuery()
 
   const rows = automations?.data ?? []
@@ -55,7 +60,7 @@ export function AutomationsTab() {
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <SegmentedTabs tabs={views} active={view} onChange={(key) => setView(key as View)} />
+        {SHOW_OTHER_VIEWS && <SegmentedTabs tabs={views} active={view} onChange={(key) => setView(key as View)} />}
         {view === 'automations' && (
           <span className="text-slate-400" title={AUTOMATION_RULES} aria-label={AUTOMATION_RULES}>
             <Info className="h-4 w-4" />
