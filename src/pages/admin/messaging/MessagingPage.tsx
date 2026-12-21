@@ -32,7 +32,7 @@ import { formatDateTime, parseApiError } from '../../../lib/utils'
 import { authorizedDownload } from '../../../lib/download'
 import { searchRank } from '../../../lib/search'
 import { Highlight } from '../../../components/ui/Highlight'
-import type { CampaignRow, MessageStep, MessageTemplate, MetricStatus, TemplateUse } from '../../../types/models'
+import type { CampaignRecipient, CampaignRow, MessageStep, MessageTemplate, MetricStatus, TemplateUse } from '../../../types/models'
 import { TEMPLATE_USES, placeholdersFor, templateUseLabel } from '../../../lib/templateUse'
 import { DLT_VARIABLES } from '../../../lib/smsTemplate'
 import { MetricCell, ReasonBreakdown } from './deliveryMetrics'
@@ -666,14 +666,73 @@ function LinkClicks({ links, botClicks }: { links: { url: string; leads: number;
   )
 }
 
-function CampaignReport({ id, onClose }: { id: string; onClose: () => void }) {
+/** The Clicked list of an email bulk send: each lead once, most clicks first, with when and which links. */
+function ClickedLeads({ rows, total, loading }: { rows: CampaignRecipient[]; total: number; loading: boolean }) {
+  return (
+    <div className="rounded-lg border border-slate-200">
+      <p className="flex items-center justify-between border-b border-slate-100 px-3 py-2 text-xs font-semibold text-slate-700">
+        <span>
+          Leads who clicked
+          <span className="ml-1 font-normal text-slate-400">· each lead counted once in Clicked, however many times they clicked</span>
+        </span>
+        <span className="font-normal text-slate-500">
+          {loading ? 'Loading…' : rows.length < total ? `first ${rows.length} of ${total}` : `${rows.length}`}
+        </span>
+      </p>
+      <div className="max-h-[50vh] overflow-y-auto">
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 bg-slate-50 text-left text-[10px] uppercase text-slate-500">
+            <tr>
+              <th className="whitespace-nowrap px-3 py-1.5">Lead</th>
+              <th className="px-3 py-1.5">Name</th>
+              <th className="px-3 py-1.5">Email</th>
+              <th className="px-3 py-1.5 text-right" title="Every click by this lead (a lead clicking 4 times shows 4 here, 1 in Clicked)">Clicks</th>
+              <th className="whitespace-nowrap px-3 py-1.5">First click</th>
+              <th className="whitespace-nowrap px-3 py-1.5">Last click</th>
+              <th className="px-3 py-1.5">Links clicked</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((r) => (
+              <tr key={r._id} className="align-top">
+                <td className="whitespace-nowrap px-3 py-1.5">
+                  {r.lead?._id ? (
+                    <Link to={`/app/leads/${r.lead._id}`} className="text-brand-700 hover:underline">
+                      {r.lead.leadNo}
+                    </Link>
+                  ) : (
+                    r.lead?.leadNo
+                  )}
+                </td>
+                <td className="px-3 py-1.5 text-slate-700">{r.lead?.name}</td>
+                <td className="px-3 py-1.5 text-slate-500">{r.to}</td>
+                <td className="px-3 py-1.5 text-right font-semibold text-indigo-700">{r.clickCount ?? 1}</td>
+                <td className="whitespace-nowrap px-3 py-1.5 text-slate-500">{formatDateTime(r.clickedAt)}</td>
+                <td className="whitespace-nowrap px-3 py-1.5 text-slate-500">{formatDateTime(r.lastClickedAt ?? r.clickedAt)}</td>
+                <td className="max-w-0 px-3 py-1.5">
+                  {(r.links ?? []).map((l) => (
+                    <span key={l.url} className="block truncate text-slate-600" title={l.url}>
+                      {l.url} <span className="text-slate-400">· {l.clicks}×</span>
+                    </span>
+                  ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function CampaignReport({ id, initialStatus, onClose }: { id: string; initialStatus?: MetricStatus; onClose: () => void }) {
   // the recipients CSV lists full numbers / emails: the Super Admin's alone (the server refuses everyone else)
   const isSuperAdmin = Boolean(useCurrentUser()?.isSuperAdmin)
   const { data } = useGetCampaignQuery(id, { pollingInterval: 5000 })
   const c = data?.data
   // a reason picked in the breakdown, or a count clicked above it, lists those leads (paged by the backend)
   const [reason, setReason] = useState<string | undefined>()
-  const [statusPick, setStatusPick] = useState<MetricStatus | undefined>()
+  const [statusPick, setStatusPick] = useState<MetricStatus | undefined>(initialStatus)
   const [openRow, setOpenRow] = useState<string | null>(null)
   const filtered = Boolean(reason || statusPick)
   const { data: picked, isFetching } = useCampaignRecipientsQuery(
@@ -758,7 +817,10 @@ function CampaignReport({ id, onClose }: { id: string; onClose: () => void }) {
           )}
           {c.channel === 'email' && <LinkClicks links={c.links ?? []} botClicks={c.botClicks ?? 0} />}
           <ReasonBreakdown reasons={c.reasons ?? []} active={reason} onPick={pickReason} />
-          {!!rows.length && (
+          {statusPick === 'clicked' && !!picked?.data.length && (
+            <ClickedLeads rows={picked.data} total={total} loading={isFetching} />
+          )}
+          {!!rows.length && statusPick !== 'clicked' && (
             <div className="rounded-lg border border-slate-200">
               <p className="flex items-center justify-between border-b border-slate-100 px-3 py-2 text-xs font-semibold text-slate-700">
                 <span>
@@ -809,6 +871,7 @@ function CampaignsTab() {
   const [pause] = usePauseCampaignMutation()
   const [resume, { isLoading: resuming }] = useResumeCampaignMutation()
   const [open, setOpen] = useState<string | null>(null)
+  const [openStatus, setOpenStatus] = useState<MetricStatus | undefined>()
   // Stop and Resume ask first: one cancels the rest for good, the other sends to everyone still queued
   const [confirm, setConfirm] = useState<{ kind: 'stop' | 'resume'; campaign: CampaignRow } | null>(null)
   const act = async (call: () => { unwrap: () => Promise<unknown> }, done: string) => {
@@ -867,11 +930,28 @@ function CampaignsTab() {
                 </td>
                 <td className="px-4 py-2 text-xs text-slate-500">{formatDateTime(c.scheduledAt)}</td>
                 <td className="px-3 py-2 text-xs text-slate-700">{c.counts.final}</td>
-                {STATUS_COLUMNS.map((s) => (
-                  <td key={s.key} className="px-3 py-2 text-xs">
-                    <MetricCell value={metrics[s.key]} channel={c.channel} status={s.key} />
-                  </td>
-                ))}
+                {STATUS_COLUMNS.map((s) =>
+                  s.key === 'clicked' && (metrics.clicked ?? 0) > 0 ? (
+                    <td key={s.key} className="px-3 py-2 text-xs">
+                      <button
+                        type="button"
+                        className="font-semibold text-indigo-700 underline decoration-dotted underline-offset-2 hover:text-indigo-900"
+                        title="Leads who clicked a link (each lead once). Click to see who, and how many times."
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setOpenStatus('clicked')
+                          setOpen(c._id)
+                        }}
+                      >
+                        {metrics.clicked}
+                      </button>
+                    </td>
+                  ) : (
+                    <td key={s.key} className="px-3 py-2 text-xs">
+                      <MetricCell value={metrics[s.key]} channel={c.channel} status={s.key} />
+                    </td>
+                  )
+                )}
                 <td className="px-4 py-2 text-xs text-slate-500">{c.createdBy}</td>
                 <td className="px-4 py-2 text-right" onClick={(e) => e.stopPropagation()}>
                   <div className="flex justify-end gap-1">
@@ -903,7 +983,17 @@ function CampaignsTab() {
           </tbody>
         </table>
       </div>
-      {open && <CampaignReport id={open} onClose={() => setOpen(null)} />}
+      {open && (
+        <CampaignReport
+          key={`${open}-${openStatus ?? ''}`}
+          id={open}
+          initialStatus={openStatus}
+          onClose={() => {
+            setOpen(null)
+            setOpenStatus(undefined)
+          }}
+        />
+      )}
       <ConfirmDialog
         open={!!confirm}
         onClose={() => setConfirm(null)}

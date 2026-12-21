@@ -715,6 +715,9 @@ export interface CampaignRecipient {
   /** Email: when the lead first clicked a link in it, and how many clicks in all */
   clickedAt?: string
   clickCount?: number
+  /** Email, the Clicked list: the latest click and each link with its clicks */
+  lastClickedAt?: string
+  links?: { url: string; clicks: number }[]
   createdAt: string
   updatedAt?: string
   sentBy?: string
