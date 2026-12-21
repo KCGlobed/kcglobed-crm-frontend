@@ -740,6 +740,12 @@ function CampaignReport({ id, initialStatus, onClose }: { id: string; initialSta
     { skip: !filtered }
   )
   const metrics = c ? metricsOf(c) : null
+  // who clicked a link (email): always listed under the links, most clicks first, refreshed while the report is open
+  const clickedTotal = c?.channel === 'email' ? metrics?.clicked ?? 0 : 0
+  const { data: clickedData, isFetching: clickedFetching } = useCampaignRecipientsQuery(
+    { id, status: 'clicked', page_size: 200 },
+    { skip: !clickedTotal, pollingInterval: 15000 }
+  )
   const rows: ReportRow[] = filtered
     ? (picked?.data ?? []).map((r) => ({
         _id: r._id, leadId: r.lead?._id, lead: r.lead?.leadNo ?? '', name: r.lead?.name ?? '', to: r.to ?? '', status: r.status,
@@ -817,8 +823,8 @@ function CampaignReport({ id, initialStatus, onClose }: { id: string; initialSta
           )}
           {c.channel === 'email' && <LinkClicks links={c.links ?? []} botClicks={c.botClicks ?? 0} />}
           <ReasonBreakdown reasons={c.reasons ?? []} active={reason} onPick={pickReason} />
-          {statusPick === 'clicked' && !!picked?.data.length && (
-            <ClickedLeads rows={picked.data} total={total} loading={isFetching} />
+          {!!clickedTotal && !!clickedData?.data.length && (
+            <ClickedLeads rows={clickedData.data} total={clickedData.pagination.total_results} loading={clickedFetching} />
           )}
           {!!rows.length && statusPick !== 'clicked' && (
             <div className="rounded-lg border border-slate-200">
