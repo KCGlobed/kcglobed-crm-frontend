@@ -1103,6 +1103,18 @@ function StartSettings({
           </p>
         )}
         <MatchCount audience={audience} conditions={data.conditions} />
+        {audience === "leads" &&
+          data.trigger === "event" &&
+          data.conditions.length > 0 &&
+          (data.events.includes("stage_changed") ||
+            data.events.includes("lead_updated")) && (
+            <p className="rounded-md bg-sky-50 px-2.5 py-1.5 text-[11px] leading-4 text-sky-800">
+              On a stage change or a details update, these conditions check
+              the lead as it was <b>before</b> the change (e.g. Stage is
+              Untouched = it was Untouched). The If / Else steps after the
+              Start check it as it is <b>after</b> the change.
+            </p>
+          )}
       </div>
 
       <div className="rounded-lg border border-slate-200">
