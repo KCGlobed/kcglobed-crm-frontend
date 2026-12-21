@@ -579,6 +579,10 @@ export type AuditLive =
       scheduledAt?: string
       /** false: the channel cannot report delivery (email today) */
       deliveryTracked?: boolean
+      /** Email link clicks: trackedLinks missing = sent before tracking, 0 = the email had no link */
+      trackedLinks?: number | null
+      clickedAt?: string
+      clickCount?: number
     }
   | {
       kind: 'campaign'
@@ -708,6 +712,9 @@ export interface CampaignRecipient {
   deliveredAt?: string
   /** WhatsApp: when the lead read it (blue ticks) */
   readAt?: string
+  /** Email: when the lead first clicked a link in it, and how many clicks in all */
+  clickedAt?: string
+  clickCount?: number
   createdAt: string
   updatedAt?: string
   sentBy?: string
@@ -1631,6 +1638,9 @@ export interface LeadMessage {
   sentBy?: string
   sentAt?: string
   deliveredAt?: string
+  /** Email: when the lead first clicked a link in it, and how many clicks in all */
+  clickedAt?: string
+  clickCount?: number
   createdAt: string
   /** out = sent by the CRM (default); in = a WhatsApp reply from the lead */
   direction?: 'in' | 'out'
@@ -1931,6 +1941,10 @@ export interface CampaignRow {
   stalled?: boolean
   /** why messages did not reach the leads, grouped (detail view only) */
   reasons?: ReasonCount[]
+  /** Email (detail view only): each link in it, how many leads clicked it and how many clicks in all */
+  links?: { url: string; leads: number; clicks: number }[]
+  /** Email (detail view only): link checkers' clicks (mail scanners), left out of every count */
+  botClicks?: number
   failures?: {
     _id?: string
     leadId?: string
@@ -1948,7 +1962,7 @@ export interface CampaignRow {
 }
 
 /** `totalSent` = everything that went out; `sent` = went out, delivery report still awaited (shown as Pending) */
-export type MetricStatus = 'queued' | 'totalSent' | 'sent' | 'delivered' | 'read' | 'undelivered' | 'bounced' | 'failed' | 'cancelled'
+export type MetricStatus = 'queued' | 'totalSent' | 'sent' | 'delivered' | 'read' | 'clicked' | 'undelivered' | 'bounced' | 'failed' | 'cancelled'
 export type DeliveryMetrics = Record<MetricStatus, number | null>
 
 /** One line of a bulk send's "why it did not go through" breakdown. */

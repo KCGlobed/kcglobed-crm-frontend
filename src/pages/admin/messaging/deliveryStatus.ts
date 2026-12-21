@@ -13,6 +13,12 @@ export const STATUS_COLUMNS: { key: MetricStatus; label: string; title: string; 
   },
   { key: 'delivered', label: 'Delivered', title: 'Reached the phone / inbox', color: 'text-green-700' },
   { key: 'read', label: 'Read', title: 'WhatsApp: the lead opened it (blue ticks), part of Delivered', color: 'text-emerald-700' },
+  {
+    key: 'clicked',
+    label: 'Clicked',
+    title: 'Email: leads who clicked a link in it at least once (each lead counted once, mail scanners left out)',
+    color: 'text-indigo-700',
+  },
   { key: 'undelivered', label: 'Undelivered', title: 'Accepted, but the operator could not deliver it (DND, expired, switched off …)', color: 'text-orange-600' },
   {
     key: 'failed',
@@ -35,6 +41,7 @@ export function naReason(channel: string, key: MetricStatus): string {
   if (channel === 'email' && key === 'sent') return 'Email: accepted by the mail server counts as Delivered; a bounce moves it to Failed'
   if (channel === 'email' && key === 'bounced') return 'Email: a bounce counts as Failed (its reason says "Bounced: …")'
   if (key === 'read') return channel === 'sms' ? 'SMS has no read receipt' : 'Email opens are not tracked'
+  if (key === 'clicked') return channel === 'email' ? 'Link clicks were not tracked for this send' : 'Link clicks are tracked for email only'
   if (key === 'undelivered') return channel === 'whatsapp' ? 'WhatsApp reports a non-delivery as Failed' : 'Email reports a non-delivery as Failed'
   if (key === 'bounced') return channel === 'sms' ? 'SMS reports a non-delivery as Undelivered' : 'WhatsApp reports a non-delivery as Failed'
   return 'This channel does not report it'
@@ -49,14 +56,14 @@ export function metricsOf(c: Pick<CampaignRow, 'metrics' | 'report'> & { channel
     const delivered = (r.sent ?? 0) + (r.delivered ?? 0)
     const failed = (r.failed ?? 0) + (r.bounced ?? 0) + (r.undelivered ?? 0)
     return {
-      queued: r.queued ?? 0, totalSent: delivered + failed, sent: null, delivered, read: null, undelivered: null,
+      queued: r.queued ?? 0, totalSent: delivered + failed, sent: null, delivered, read: null, clicked: null, undelivered: null,
       bounced: null, failed, cancelled: r.cancelled ?? 0,
     }
   }
   return {
     queued: r.queued ?? 0,
     totalSent: (r.sent ?? 0) + (r.delivered ?? 0) + (r.undelivered ?? 0) + (r.bounced ?? 0) + (r.failed ?? 0) + (r.cancelled ?? 0),
-    sent: r.sent ?? 0, delivered: r.delivered ?? 0, read: null, undelivered: r.undelivered ?? 0,
+    sent: r.sent ?? 0, delivered: r.delivered ?? 0, read: null, clicked: null, undelivered: r.undelivered ?? 0,
     bounced: r.bounced ?? 0, failed: r.failed ?? 0, cancelled: r.cancelled ?? 0,
   }
 }

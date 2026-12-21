@@ -624,6 +624,48 @@ function ReportRowView({ row: f, open, failed, onToggle }: { row: ReportRow; ope
   )
 }
 
+/** Email bulk send: each link in it with how many leads clicked it (and the clicks in all), most clicked first. */
+function LinkClicks({ links, botClicks }: { links: { url: string; leads: number; clicks: number }[]; botClicks: number }) {
+  return (
+    <div className="rounded-lg border border-slate-200">
+      <p className="flex items-center justify-between border-b border-slate-100 px-3 py-2 text-xs font-semibold text-slate-700">
+        <span>Links clicked</span>
+        {botClicks > 0 && (
+          <span className="font-normal text-slate-400" title="Mail scanners (Outlook Safe Links, spam filters …) open links on their own">
+            {botClicks} scanner click{botClicks === 1 ? '' : 's'} not counted
+          </span>
+        )}
+      </p>
+      {links.length ? (
+        <table className="w-full text-xs">
+          <thead className="bg-slate-50 text-left text-[10px] uppercase text-slate-500">
+            <tr>
+              <th className="px-3 py-1.5">Link</th>
+              <th className="px-3 py-1.5 text-right" title="Leads who clicked this link at least once">Leads</th>
+              <th className="px-3 py-1.5 text-right" title="Every click, a lead clicking twice counts twice">Clicks</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {links.map((l) => (
+              <tr key={l.url}>
+                <td className="max-w-0 px-3 py-1.5">
+                  <a href={l.url} target="_blank" rel="noreferrer" className="block truncate text-brand-700 hover:underline" title={l.url}>
+                    {l.url}
+                  </a>
+                </td>
+                <td className="px-3 py-1.5 text-right font-semibold text-indigo-700">{l.leads}</td>
+                <td className="px-3 py-1.5 text-right text-slate-600">{l.clicks}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="px-3 py-2 text-xs text-slate-500">No lead has clicked a link in this email yet.</p>
+      )}
+    </div>
+  )
+}
+
 function CampaignReport({ id, onClose }: { id: string; onClose: () => void }) {
   // the recipients CSV lists full numbers / emails: the Super Admin's alone (the server refuses everyone else)
   const isSuperAdmin = Boolean(useCurrentUser()?.isSuperAdmin)
@@ -642,7 +684,12 @@ function CampaignReport({ id, onClose }: { id: string; onClose: () => void }) {
   const rows: ReportRow[] = filtered
     ? (picked?.data ?? []).map((r) => ({
         _id: r._id, leadId: r.lead?._id, lead: r.lead?.leadNo ?? '', name: r.lead?.name ?? '', to: r.to ?? '', status: r.status,
-        reason: r.reason ?? '', detail: r.error ?? '', hint: r.hint, steps: r.steps,
+        // the Clicked list says when and how often; the other lists say why it did not go through
+        reason:
+          statusPick === 'clicked' && r.clickedAt
+            ? `Clicked ${r.clickCount ?? 1}× · first ${formatDateTime(r.clickedAt)}`
+            : r.reason ?? '',
+        detail: r.error ?? '', hint: r.hint, steps: r.steps,
       }))
     : (c?.failures ?? [])
   const total = filtered ? picked?.pagination.total_results ?? 0 : rows.length
@@ -663,7 +710,7 @@ function CampaignReport({ id, onClose }: { id: string; onClose: () => void }) {
         <Skeleton className="h-32 w-full" />
       ) : (
         <div className="space-y-3">
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-8">
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-9">
             {STATUS_COLUMNS.map((s) => {
               // a count above 0 lists those leads (Sent is the total, so it has no list of its own)
               const clickable = s.key !== 'totalSent' && (metrics[s.key] ?? 0) > 0
@@ -709,6 +756,7 @@ function CampaignReport({ id, onClose }: { id: string; onClose: () => void }) {
               Pending. Bounces come back to the sender mailbox and are not read by the CRM yet.
             </p>
           )}
+          {c.channel === 'email' && <LinkClicks links={c.links ?? []} botClicks={c.botClicks ?? 0} />}
           <ReasonBreakdown reasons={c.reasons ?? []} active={reason} onPick={pickReason} />
           {!!rows.length && (
             <div className="rounded-lg border border-slate-200">
