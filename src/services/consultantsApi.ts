@@ -115,6 +115,11 @@ export const consultantsApi = api.injectEndpoints({
       query: ({ id, body }) => ({ url: `${BASE}/leads/${id}/notes`, method: 'POST', body: { body } }),
       invalidatesTags: (_r, error, { id }) => (error ? [] : [{ type: 'CpNotes', id }, { type: 'CpTimeline', id }]),
     }),
+    /** Send login credentials (Onboarding / Onboarded): creates the partner's GCC portal login, which emails it */
+    cpSendCredentials: build.mutation<ApiResponse<{ email: string }>, string>({
+      query: (id) => ({ url: `${BASE}/leads/${id}/send-credentials`, method: 'POST' }),
+      invalidatesTags: (_r, error, id) => (error ? [] : leadChanged(id)),
+    }),
     /** Channel Partners › Communication: the lead's messages, what Send message offers, the preview and the send. */
     cpMessages: build.query<ApiResponse<CpMessage[]>, string>({
       query: (id) => `${BASE}/leads/${id}/messages`,
@@ -388,6 +393,7 @@ export const {
   useCpCreateLeadMutation,
   useCpUpdateLeadMutation,
   useCpDeleteLeadMutation,
+  useCpSendCredentialsMutation,
   useCpAssignMutation,
   useCpImportMutation,
   useCpImportPreviewMutation,

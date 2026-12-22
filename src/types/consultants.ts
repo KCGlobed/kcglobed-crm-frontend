@@ -180,6 +180,8 @@ export interface CpCall {
 
 export interface CpLeadDetail extends CpLead {
   recentCalls: CpCall[]
+  /** GCC portal login first sent (Onboarding › Partner login created / the button); null = not yet */
+  credentialsSentAt?: string | null
   callCount: number
   /** the same mobile / email is on a student lead: flagged, never merged */
   studentDuplicate: { leadNo: string } | null
