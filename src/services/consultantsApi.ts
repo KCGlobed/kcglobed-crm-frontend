@@ -5,7 +5,7 @@ import type {
   SavedFilter,
 } from '../types/models'
 import type {
-  CpDocument, CpDocuments, CpDuplicateCheck, CpFieldChange, CpActivity, CpFollowUp, CpFollowUpSummary, CpFollowUpView,
+  CpDocument, CpDocuments, CpProfile, CpProfileValues, CpDuplicateCheck, CpFieldChange, CpActivity, CpFollowUp, CpFollowUpSummary, CpFollowUpView,
   CpCustomField, CpCustomFieldBody, CpCustomFieldType,
   CpImportPreview, CpImportResult, CpImportValidation, CpLeadDetail, CpLead, CpLeadListParams, CpLogBody, CpMessage, CpMessageOptions, CpMessagePreview,
   CpSendMessageBody, CpMeta, CpNote, CpSettings, CpSource, CpStage, CpChatMessage, CpWhatsAppChat,
@@ -119,6 +119,16 @@ export const consultantsApi = api.injectEndpoints({
     cpSendCredentials: build.mutation<ApiResponse<{ email: string }>, string>({
       query: (id) => ({ url: `${BASE}/leads/${id}/send-credentials`, method: 'POST' }),
       invalidatesTags: (_r, error, id) => (error ? [] : leadChanged(id)),
+    }),
+    /** Partner Profile tab ('' clears a field): pre-filled from the lead until first saved; a save logs History and the timeline */
+    cpProfile: build.query<ApiResponse<CpProfile>, string>({
+      query: (id) => `${BASE}/leads/${id}/profile`,
+      providesTags: (_r, _e, id) => [{ type: 'CpProfile', id }],
+    }),
+    cpSaveProfile: build.mutation<ApiResponse<CpProfile>, { id: string; body: Partial<Record<keyof CpProfileValues, string | null>> }>({
+      query: ({ id, body }) => ({ url: `${BASE}/leads/${id}/profile`, method: 'PUT', body }),
+      invalidatesTags: (_r, error, { id }) =>
+        error ? [] : [{ type: 'CpProfile', id }, { type: 'CpTimeline', id }, { type: 'CpHistory', id }],
     }),
     /** Channel Partners › Communication: the lead's messages, what Send message offers, the preview and the send. */
     cpMessages: build.query<ApiResponse<CpMessage[]>, string>({
@@ -394,6 +404,8 @@ export const {
   useCpUpdateLeadMutation,
   useCpDeleteLeadMutation,
   useCpSendCredentialsMutation,
+  useCpProfileQuery,
+  useCpSaveProfileMutation,
   useCpAssignMutation,
   useCpImportMutation,
   useCpImportPreviewMutation,

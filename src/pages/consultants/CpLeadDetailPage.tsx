@@ -13,6 +13,7 @@ import {
   FilePlus2,
   FileText,
   Headset,
+  IdCard,
   Loader2,
   Lock,
   Mail,
@@ -74,6 +75,7 @@ import { CpSendMessageModal, type CpChannel } from './CpSendMessageModal'
 import { CpWhatsAppChat } from './CpWhatsAppChat'
 import CpLeadFormDrawer from './CpLeadFormDrawer'
 import CpAssignModal from './CpAssignModal'
+import { PartnerProfileTab } from './CpPartnerProfile'
 
 // ---------------------------------------------------------------- small pieces
 
@@ -418,6 +420,7 @@ const TYPE_ICONS: Record<string, { icon: typeof Sparkles; className: string }> =
   edit: { icon: FilePen, className: 'bg-slate-100 text-slate-500' },
   handover: { icon: Headset, className: 'bg-violet-50 text-violet-600' },
   credentials: { icon: KeyRound, className: 'bg-green-50 text-green-600' },
+  profile: { icon: IdCard, className: 'bg-violet-50 text-violet-600' },
   system: { icon: Sparkles, className: 'bg-slate-100 text-slate-500' },
 }
 
@@ -1263,7 +1266,7 @@ function HistoryTab({ leadId }: { leadId: string }) {
 
 type ModalKind = 'call' | 'update' | 'edit' | 'assign' | 'delete' | 'followup' | 'note' | 'credentials' | CpChannel
 
-/** A Channel Partners lead: header with the stage and actions, then Overview / Timeline / Follow-ups / Notes / Documents / History. */
+/** A Channel Partners lead: header with the stage and actions, then Overview / Partner Profile / Timeline / Follow-ups / Notes / Documents / History. */
 /** Support handover: what the caller's side of a handed-over lead is. */
 function HandoverBanner({ lead }: { lead: CpLeadDetail }) {
   const when = lead.handedOverAt ? formatDateTime(lead.handedOverAt) : ''
@@ -1325,6 +1328,7 @@ export default function CpLeadDetailPage() {
 
   const tabs = [
     { key: 'overview', label: 'Overview' },
+    { key: 'profile', label: 'Partner Profile' },
     { key: 'timeline', label: 'Timeline' },
     ...(canViewFollowUps ? [{ key: 'followups', label: 'Follow-ups', count: openFollowUps }] : []),
     { key: 'notes', label: 'Notes' },
@@ -1614,6 +1618,8 @@ export default function CpLeadDetailPage() {
       <div className="mt-4">
         {isLoading || !lead ? (
           <Skeleton className="h-48 w-full" />
+        ) : tab === 'profile' ? (
+          <PartnerProfileTab leadId={lead._id} canEdit={canEdit} />
         ) : tab === 'timeline' ? (
           <TimelineTab leadId={lead._id} showPhase={lead.handoverView === 'both'} />
         ) : tab === 'followups' ? (
