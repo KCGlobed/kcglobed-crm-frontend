@@ -1,6 +1,6 @@
 import { createContext } from 'react'
 import type { Node } from '@xyflow/react'
-import { Bell, Clock, GitBranch, GraduationCap, Handshake, Mail, MessageCircle, MessageSquareText, Play, Send, UserCog, type LucideIcon } from 'lucide-react'
+import { Bell, Clock, GitFork, GraduationCap, Handshake, Mail, MessageCircle, MessageSquareText, Play, Send, TimerReset, UserCog, type LucideIcon } from 'lucide-react'
 import type {
   FilterCondition,
   FilterField,
@@ -14,6 +14,7 @@ import type {
   FlowRecurrence,
   FlowRules,
   FlowSchedule,
+  FlowSplitBranch,
   FlowStartTrigger,
   FlowStopRule,
   MessageTemplate,
@@ -34,12 +35,12 @@ export type StepData = {
   fields: string[]
   schedule: FlowSchedule
   nextRunAt?: string | null
-  /** If / Else: the lead conditions, all must match */
+  /** Start: who may come in at all (all must match) */
   conditions: FilterCondition[]
-  /** If / Else: the lead's stage didn't change since its last message */
-  sameStage: boolean
-  /** If / Else: nobody worked on the lead since its last message */
-  noWork: boolean
+  /** Split: its branches in order, the first the lead matches wins (else Otherwise) */
+  branches: FlowSplitBranch[]
+  /** Wait for stage change: its time limit (amount × unit, 0 = none) counts from when the lead entered its stage */
+  fromStageEntry: boolean
   /** Send */
   sms: { template: string; variables: string[] }
   whatsapp: { template: string; variables: string[] }
@@ -56,10 +57,51 @@ export type StepData = {
 }
 export type StepNode = Node<StepData, 'step'>
 
-/** A link's data on the canvas: out of an If / Else, the answer it follows */
-export type LinkData = { branch: FlowBranch | null }
+/** A link's data on the canvas: out of a Split or a Wait for stage change, the answer it follows */
+export type LinkData = { branch: FlowBranch | null; outputs?: StepOutput[] }
+const BRANCH_KEY = /^(moved|still|else|b([1-9]|1\d|20))$/
 export const linkBranch = (data?: { branch?: unknown } | null): FlowBranch | null =>
-  data?.branch === 'yes' || data?.branch === 'no' ? data.branch : null
+  typeof data?.branch === 'string' && BRANCH_KEY.test(data.branch) ? data.branch : null
+
+/** One answer of a step whose links say which answer they follow */
+export interface StepOutput {
+  key: FlowBranch
+  /** "Branch 2", "Otherwise", "Changed", "No change" */
+  label: string
+  /** the colour of its link and label ('removed': a link following a Split branch that is gone) */
+  tone: 'removed' | 'branch' | 'else' | 'moved' | 'still'
+}
+
+export const SPLIT_MAX_BRANCHES = 20
+
+/**
+ * The answers a step's links follow (none for a Start, Send or Wait): a Split's branches in order and Otherwise, a
+ * Wait for stage change's Changed and No change.
+ */
+export function outputsOf(d: Pick<StepData, 'kind' | 'branches'>): StepOutput[] {
+  if (d.kind === 'split')
+    return [
+      ...d.branches.map((b, i): StepOutput => ({ key: b.key, label: `Branch ${i + 1}`, tone: 'branch' })),
+      { key: 'else', label: 'Otherwise', tone: 'else' },
+    ]
+  if (d.kind === 'wait_change')
+    return [
+      { key: 'moved', label: 'Changed', tone: 'moved' },
+      { key: 'still', label: 'No change', tone: 'still' },
+    ]
+  return []
+}
+
+/** A new Split branch's key: the lowest of b1 … b20 not taken (the links keep naming their branch as others go) */
+export function newBranchKey(branches: Pick<FlowSplitBranch, 'key'>[]): string | null {
+  const taken = new Set(branches.map((b) => b.key))
+  for (let i = 1; i <= SPLIT_MAX_BRANCHES; i++) if (!taken.has(`b${i}`)) return `b${i}`
+  return null
+}
+
+/** The answer a link follows among its step's answers; one no longer there (a removed Split branch) says so */
+export const answerOf = (branch: FlowBranch, outputs: StepOutput[]): Pick<StepOutput, 'label' | 'tone'> =>
+  outputs.find((o) => o.key === branch) ?? { label: 'Removed branch', tone: 'removed' }
 
 export const CHANNEL_LOOK: Record<FlowChannel, { label: string; icon: LucideIcon; tint: string }> = {
   sms: { label: 'SMS', icon: MessageSquareText, tint: 'text-brand-600' },
@@ -71,12 +113,18 @@ export const FLOW_CHANNELS: FlowChannel[] = ['sms', 'whatsapp', 'email']
 /** How each kind of step looks: its name, icon and colour (the card's top bar and the + menu) */
 export const KIND_LOOK: Record<FlowNodeType, { label: string; hint: string; icon: LucideIcon; color: string; tint: string }> = {
   start: { label: 'Start', hint: 'Which leads come in, and when', icon: Play, color: '#16a34a', tint: 'text-emerald-600' },
-  condition: { label: 'If / Else', hint: 'Yes or No on any lead condition', icon: GitBranch, color: '#d97706', tint: 'text-amber-600' },
   send: { label: 'Send', hint: 'SMS, WhatsApp, email', icon: Send, color: '#4f46e5', tint: 'text-brand-600' },
   wait: { label: 'Wait', hint: 'Pause before the next step', icon: Clock, color: '#64748b', tint: 'text-slate-500' },
+  split: { label: 'Split', hint: 'If / else: a branch per stage, sub-stage, any condition…', icon: GitFork, color: '#0891b2', tint: 'text-cyan-600' },
+  wait_change: { label: 'Wait for stage change', hint: 'Until the stage changes, or time is up', icon: TimerReset, color: '#7c3aed', tint: 'text-violet-600' },
 }
 /** The kinds the + menu offers: a Start only ever comes first, so it is added from the top bar */
-export const ADDABLE: FlowNodeType[] = ['condition', 'send', 'wait']
+export const ADDABLE: FlowNodeType[] = ['split', 'send', 'wait', 'wait_change']
+/** The audiences whose people have a stage to wait on: student and partner leads (a counsellor has none) */
+export const STAGE_AUDIENCES: FlowAudience[] = ['leads', 'partners']
+/** What the + menu offers for this audience */
+export const addableFor = (audience: FlowAudience): FlowNodeType[] =>
+  STAGE_AUDIENCES.includes(audience) ? ADDABLE : ADDABLE.filter((k) => k !== 'wait_change')
 
 /** Who a workflow is for: picked on its Start, it decides the conditions, templates and events on offer */
 export const AUDIENCE_LOOK: Record<FlowAudience, { label: string; noun: string; hint: string; icon: LucideIcon }> = {
@@ -84,7 +132,8 @@ export const AUDIENCE_LOOK: Record<FlowAudience, { label: string; noun: string; 
   partners: { label: 'Partners', noun: 'partner', hint: 'Channel Partner leads', icon: Handshake },
   counsellors: { label: 'Counsellors', noun: 'counsellor', hint: 'CRM users: counsellors, managers…', icon: UserCog },
 }
-export const FLOW_AUDIENCES: FlowAudience[] = ['leads', 'partners', 'counsellors']
+/** The audiences a new workflow can be for: counsellor workflows are not offered for now */
+export const FLOW_AUDIENCES: FlowAudience[] = ['leads', 'partners']
 
 export const EVENT_LABELS: Record<FlowEvent, string> = {
   lead_created: 'A new lead comes in',
@@ -118,14 +167,15 @@ export function blankData(kind: FlowNodeType, audience: FlowAudience = 'leads'):
     fields: [],
     schedule: { recurrence: 'daily', at: null, weekdays: [], ends: 'never', endOn: null, endAfter: null },
     conditions: [],
-    sameStage: false,
-    noWork: false,
+    // a new Split has one branch to fill in; a Wait for stage change gives up after 2 days, counted from the step
+    branches: kind === 'split' ? [{ key: 'b1', conditions: [], changed: [], sameStage: false, noWork: false }] : [],
+    fromStageEntry: false,
     sms: { template: '', variables: [] },
     whatsapp: { template: '', variables: [] },
     email: { template: '' },
     notification: { title: '', text: '' },
-    amount: kind === 'wait' ? 1 : 0,
-    unit: kind === 'wait' ? 1440 : 1,
+    amount: kind === 'wait' ? 1 : kind === 'wait_change' ? 2 : 0,
+    unit: kind === 'wait' || kind === 'wait_change' ? 1440 : 1,
     atTime: '',
     isActive: true,
   }
@@ -272,9 +322,18 @@ export const LEAD_UPDATE_FIELD_LABELS: Record<string, string> = {
 }
 export const fieldLabel = (key: string) => LEAD_UPDATE_FIELD_LABELS[key] ?? key.replace(/^customFields\./, '')
 
-/** The answer a new link out of an If / Else gets: Yes first, then No, then Yes again (it can be flipped on the link) */
-export function nextBranch(used: (FlowBranch | null)[]): FlowBranch {
-  return used.includes('yes') && !used.includes('no') ? 'no' : 'yes'
+/**
+ * The answer a new link gets: the first of the step's answers with no link yet (a Split: Branch 1, Branch 2 …,
+ * Otherwise), else the first one again (it can be switched on the link)
+ */
+export function nextBranch(used: (FlowBranch | null)[], answers: FlowBranch[]): FlowBranch {
+  return answers.find((a) => !used.includes(a)) ?? answers[0]
+}
+
+/** "Wait for stage change" in a line: "2 days with no change", "no time limit" */
+export function waitChangeLabel(d: Pick<StepData, 'amount' | 'unit'>): string {
+  const minutes = waitMinutes(d)
+  return minutes ? `at most ${delayLabel(minutes)}` : 'no time limit'
 }
 
 /** A side of a step card, where its + buttons sit */
@@ -306,8 +365,8 @@ export interface WorkflowLookups {
   onStartLink: (from: string, side: Side) => void
   /** the × on a link: removes that link (the steps stay) */
   onRemoveLink: (edgeId: string) => void
-  /** the Yes / No on a link out of an If / Else: switches it to the other answer */
-  onFlipBranch: (edgeId: string) => void
+  /** the answer on a link out of a Split or a Wait for stage change: sets the answer it follows */
+  onSetBranch: (edgeId: string, branch: FlowBranch) => void
   /** the bin on a card: removes that step and its links */
   onDeleteStep: (id: string) => void
 }
@@ -322,7 +381,7 @@ export const WorkflowContext = createContext<WorkflowLookups>({
   onAddStep: () => {},
   onStartLink: () => {},
   onRemoveLink: () => {},
-  onFlipBranch: () => {},
+  onSetBranch: () => {},
   onDeleteStep: () => {},
 })
 

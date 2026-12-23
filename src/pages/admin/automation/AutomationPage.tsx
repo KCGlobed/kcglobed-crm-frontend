@@ -44,7 +44,7 @@ export default function AutomationPage() {
         title="Automation"
         description={
           audience === 'students' && !SHOW_AUDIENCE_SWITCH
-            ? 'Workflows for student leads, Channel Partners and counsellors: what comes in, the checks, the waits and the messages.'
+            ? 'Workflows for student leads and Channel Partners: what comes in, the checks, the waits and the messages.'
             : 'Automatic messages, stage workflows and team alerts.'
         }
       />

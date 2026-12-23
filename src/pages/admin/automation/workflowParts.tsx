@@ -11,11 +11,14 @@ import {
 } from "@xyflow/react";
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   ArrowUpRight,
   ChevronDown,
   Filter,
   Link2,
+  Plus,
   Trash2,
   X,
 } from "lucide-react";
@@ -31,6 +34,7 @@ import {
 } from "../../../lib/templatePreview";
 import { cn, formatDateTime } from "../../../lib/utils";
 import { useCpBulkOptionsQuery } from "../../../services/consultantsApi";
+import { useMasterBootstrapQuery } from "../../../services/mastersApi";
 import {
   useFlowOptionsQuery,
   useListFlowRunsQuery,
@@ -38,6 +42,7 @@ import {
   useMessagingOptionsQuery,
 } from "../../../services/messagingApi";
 import type {
+  FilterCondition,
   FilterField,
   FlowAudience,
   FlowBranch,
@@ -46,28 +51,40 @@ import type {
   FlowNotification,
   FlowRunDoc,
   FlowRunStatus,
+  FlowSplitBranch,
   FlowStartTrigger,
 } from "../../../types/models";
 import { DltVariableFields } from "../../leads/DltVariableFields";
 import { describeCondition } from "../messaging/automationText";
+import { DELAY_UNITS } from "../messaging/automationTime";
 import {
-  ADDABLE,
+  addableFor,
+  answerOf,
   AUDIENCE_EVENTS,
   AUDIENCE_LOOK,
   CHANNEL_LOOK,
   eventLabel,
+  fieldLabel,
   FLOW_AUDIENCES,
   FLOW_CHANNELS,
   KIND_LOOK,
   NOTIFICATION_LOOK,
   linkBranch,
   linksIn,
+  newBranchKey,
+  outputsOf,
+  SPLIT_MAX_BRANCHES,
+  STAGE_AUDIENCES,
   startSummary,
+  waitChangeLabel,
   waitLabel,
+  waitMinutes,
   WorkflowContext,
+  type LinkData,
   type Side,
   type StepData,
   type StepNode,
+  type StepOutput,
 } from "./workflowShared";
 import { MatchCount, ScheduleFields, WaitFields } from "./workflowSchedule";
 
@@ -92,13 +109,32 @@ const MENU_SPOT: Record<Side, string> = {
   bottom: "top-full left-1/2 -translate-x-1/2 mt-1.5",
   left: "right-full top-1/2 -translate-y-1/2 mr-1.5",
 };
-const BRANCH_LOOK: Record<FlowBranch, { label: string; tone: string }> = {
-  yes: {
-    label: "Yes",
-    tone: "border-emerald-300 bg-emerald-50 text-emerald-700",
-  },
-  no: { label: "No", tone: "border-red-300 bg-red-50 text-red-700" },
+/** How a link's answer looks: its label chip and the colour of the link */
+const TONE_LOOK: Record<StepOutput["tone"], { chip: string; stroke: string }> = {
+  removed: { chip: "border-red-300 bg-red-50 text-red-700", stroke: "#f87171" },
+  branch: { chip: "border-cyan-300 bg-cyan-50 text-cyan-800", stroke: "#06b6d4" },
+  else: { chip: "border-slate-300 bg-slate-50 text-slate-600", stroke: "#94a3b8" },
+  moved: { chip: "border-violet-300 bg-violet-50 text-violet-700", stroke: "#8b5cf6" },
+  still: { chip: "border-amber-300 bg-amber-50 text-amber-800", stroke: "#f59e0b" },
 };
+/** A Split branch's checks since the last message, in words */
+const CHECK_TEXT = {
+  sameStage: "stage didn’t change since the last message",
+  noWork: "nobody worked on it since the last message",
+};
+
+/** A Split branch in a line: "Stage is Interested and City is Pune · the update changed Mobile or Email" */
+const branchText = (b: FlowSplitBranch, fields: FilterField[]) =>
+  [
+    b.conditions.map((c) => describeCondition(c, fields)).join(" and "),
+    b.changed.length
+      ? `the update changed ${b.changed.map(fieldLabel).join(" or ")}`
+      : "",
+    b.sameStage ? CHECK_TEXT.sameStage : "",
+    b.noWork ? CHECK_TEXT.noWork : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
 /** One + on a side of a step card: "Connect to a step", or a new step of a chosen kind already linked. */
 function AddButton({
@@ -112,7 +148,7 @@ function AddButton({
   open: boolean;
   onOpen: (side: Side | null) => void;
 }) {
-  const { onAddStep, onStartLink } = useContext(WorkflowContext);
+  const { onAddStep, onStartLink, audience } = useContext(WorkflowContext);
   const ref = useRef<HTMLDivElement>(null);
   // a press anywhere else closes the menu (capture: the canvas stops some events from bubbling)
   useEffect(() => {
@@ -125,7 +161,9 @@ function AddButton({
   }, [open, onOpen]);
   const before = linksIn(side);
   // a Start only ever comes first: it can be added before a step, never after one
-  const kinds: FlowNodeType[] = before ? ["start", ...ADDABLE] : ADDABLE;
+  const kinds: FlowNodeType[] = before
+    ? ["start", ...addableFor(audience)]
+    : addableFor(audience);
   const item =
     "flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-brand-50 hover:text-brand-700";
   return (
@@ -206,8 +244,9 @@ function AddButton({
 }
 
 /**
- * A link between two steps, with a × in its middle to remove it (for users who may edit). Out of an If / Else it
- * carries its answer, Yes (green) or No (red): click it to switch.
+ * A link between two steps, with a × in its middle to remove it (for users who may edit). Out of a Split or a Wait
+ * for stage change it carries the answer it follows: click it to switch (Branch 1 ⇄ Otherwise, Changed ⇄ No
+ * change), or out of a bigger Split to pick the branch from a menu.
  */
 export function LinkEdge({
   id,
@@ -222,7 +261,17 @@ export function LinkEdge({
   selected,
   data,
 }: EdgeProps) {
-  const { editable, onRemoveLink, onFlipBranch } = useContext(WorkflowContext);
+  const { editable, onRemoveLink, onSetBranch } = useContext(WorkflowContext);
+  const [menu, setMenu] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setMenu(false);
+    };
+    document.addEventListener("pointerdown", close, true);
+    return () => document.removeEventListener("pointerdown", close, true);
+  }, [menu]);
   const [path, labelX, labelY] = getSmoothStepPath({
     sourceX,
     sourceY,
@@ -232,13 +281,23 @@ export function LinkEdge({
     targetPosition,
   });
   const branch = linkBranch(data);
+  const outputs = (data as LinkData | undefined)?.outputs ?? [];
+  const answer = branch ? answerOf(branch, outputs) : null;
   const stroke = selected
     ? { stroke: "var(--color-brand-500)" }
-    : branch === "yes"
-      ? { stroke: "#10b981" }
-      : branch === "no"
-        ? { stroke: "#f87171" }
-        : {};
+    : answer
+      ? { stroke: TONE_LOOK[answer.tone].stroke }
+      : {};
+  // two answers: a click switches to the other one; more (a Split): a click opens the list
+  const other =
+    branch && outputs.length === 2
+      ? outputs.find((o) => o.key !== branch)
+      : undefined;
+  const pick = () => {
+    if (!branch) return;
+    if (other) onSetBranch(id, other.key);
+    else if (outputs.length) setMenu((v) => !v);
+  };
   return (
     <>
       <BaseEdge
@@ -248,36 +307,76 @@ export function LinkEdge({
         style={{ ...style, ...stroke }}
         interactionWidth={24}
       />
-      {(editable || branch) && (
+      {(editable || answer) && (
         <EdgeLabelRenderer>
           <div
+            ref={ref}
             className="nodrag nopan absolute flex items-center gap-1"
             style={{
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
               pointerEvents: "all",
+              zIndex: menu ? 20 : undefined,
             }}
           >
-            {branch && (
+            {branch && answer && (
               <button
                 type="button"
                 disabled={!editable}
+                aria-expanded={other ? undefined : menu}
                 title={
                   editable
-                    ? `If the answer is ${BRANCH_LOOK[branch].label}: click to switch to ${branch === "yes" ? "No" : "Yes"}`
+                    ? other
+                      ? `Follows ${answer.label}: click to switch to ${other.label}`
+                      : `Follows ${answer.label}: click to pick another branch`
                     : undefined
                 }
                 onClick={(e) => {
                   e.stopPropagation();
-                  onFlipBranch(id);
+                  pick();
                 }}
                 className={cn(
-                  "rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-sm",
-                  BRANCH_LOOK[branch].tone,
+                  "flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-sm",
+                  TONE_LOOK[answer.tone].chip,
                   editable && "cursor-pointer hover:brightness-95",
                 )}
               >
-                {BRANCH_LOOK[branch].label}
+                {answer.label}
+                {editable && !other && outputs.length > 0 && (
+                  <ChevronDown className="h-2.5 w-2.5" />
+                )}
               </button>
+            )}
+            {menu && (
+              <div
+                role="menu"
+                className="absolute left-1/2 top-full z-20 mt-1 max-h-60 w-36 -translate-x-1/2 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
+              >
+                {outputs.map((o) => (
+                  <button
+                    key={o.key}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={o.key === branch}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMenu(false);
+                      if (o.key !== branch) onSetBranch(id, o.key);
+                    }}
+                    className={cn(
+                      "flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] hover:bg-slate-50",
+                      o.key === branch
+                        ? "font-semibold text-slate-900"
+                        : "text-slate-600",
+                    )}
+                  >
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ background: TONE_LOOK[o.tone].stroke }}
+                    />
+                    {o.label}
+                  </button>
+                ))}
+              </div>
             )}
             {editable && (
               <button
@@ -305,7 +404,7 @@ export function LinkEdge({
   );
 }
 
-/** What a card says under its title: the Start's trigger, the If / Else question, the templates, the wait. */
+/** What a card says under its title: the Start's trigger, the Split's branches, the templates, the wait. */
 function CardBody({ data }: { data: StepData }) {
   const { templates, fields, audience } = useContext(WorkflowContext);
   const line = "flex items-center gap-1.5 text-xs";
@@ -346,39 +445,45 @@ function CardBody({ data }: { data: StepData }) {
       </p>
     );
   }
-  if (data.kind === "condition") {
-    const shown = data.conditions.slice(0, 3);
-    const checks = [
-      data.sameStage && "Stage didn’t change since the last message",
-      data.noWork && "Nobody worked the lead since the last message",
-    ].filter(Boolean);
-    if (!shown.length && !checks.length)
-      return <p className="text-xs text-slate-400">Add a condition</p>;
+  if (data.kind === "wait_change") {
+    return (
+      <div className="space-y-0.5">
+        <p className="text-sm font-semibold text-slate-800">
+          Until the stage changes
+        </p>
+        <p className="text-[11px] leading-4 text-slate-500">
+          {waitChangeLabel(data)}
+          {data.fromStageEntry && waitMinutes(data)
+            ? ", counted from when it entered its stage"
+            : ""}
+        </p>
+      </div>
+    );
+  }
+  if (data.kind === "split") {
+    const shown = data.branches.slice(0, 5);
     return (
       <div className="space-y-1">
-        {shown.map((c, i) => (
+        {shown.map((b, i) => (
           <p
-            key={i}
-            className="truncate rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-900"
-            title={describeCondition(c, fields)}
+            key={b.key}
+            className="truncate rounded bg-cyan-50 px-1.5 py-0.5 text-[11px] text-cyan-900"
+            title={branchText(b, fields)}
           >
-            {i > 0 && <span className="font-semibold">and </span>}
-            {describeCondition(c, fields)}
+            <span className="font-semibold">{i + 1}. </span>
+            {branchText(b, fields) || (
+              <span className="text-cyan-700/60">Add a condition</span>
+            )}
           </p>
         ))}
-        {data.conditions.length > shown.length && (
+        {data.branches.length > shown.length && (
           <p className="text-[11px] text-slate-500">
-            +{data.conditions.length - shown.length} more
+            +{data.branches.length - shown.length} more
           </p>
         )}
-        {checks.map((text) => (
-          <p
-            key={text as string}
-            className="truncate rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-700"
-          >
-            {text}
-          </p>
-        ))}
+        <p className="truncate rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
+          Otherwise
+        </p>
       </div>
     );
   }
@@ -439,17 +544,27 @@ function CardBody({ data }: { data: StepData }) {
 function CardStats({ data }: { data: StepData }) {
   const s = data.stats;
   if (!s || !s.runs) return null;
+  const went = s.branches ?? {};
   const parts =
-    data.kind === "condition"
-      ? [`${s.yes} yes`, `${s.no} no`]
-      : data.kind === "wait"
-        ? [`${s.runs} passed`, s.waiting ? `${s.waiting} waiting now` : null]
-        : data.kind === "send"
-          ? [
-              `${s.sent + s.delivered} sent`,
-              s.scheduled ? `${s.scheduled} held` : null,
-            ]
-          : [`${s.runs} lead${s.runs === 1 ? "" : "s"} in`];
+    data.kind === "split"
+      ? [
+          ...data.branches.map((b, i) => `${went[b.key] ?? 0} → ${i + 1}`),
+          `${went.else ?? 0} → otherwise`,
+        ]
+      : data.kind === "wait_change"
+        ? [
+            `${went.moved ?? 0} changed`,
+            `${went.still ?? 0} no change`,
+            s.waiting ? `${s.waiting} waiting now` : null,
+          ]
+        : data.kind === "wait"
+          ? [`${s.runs} passed`, s.waiting ? `${s.waiting} waiting now` : null]
+          : data.kind === "send"
+            ? [
+                `${s.sent + s.delivered} sent`,
+                s.scheduled ? `${s.scheduled} held` : null,
+              ]
+            : [`${s.runs} lead${s.runs === 1 ? "" : "s"} in`];
   return (
     <div className="border-t border-slate-100 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-500">
       {parts.filter(Boolean).join(" · ")}
@@ -891,8 +1006,10 @@ export interface LinkItem {
   /** the other step */
   id: string;
   label: string;
-  /** out of an If / Else: the answer the link follows */
+  /** out of a Split or a Wait for stage change: the answer the link follows */
   branch: FlowBranch | null;
+  /** that answer as its step names it ("Branch 2", "Otherwise", "Changed") */
+  answer: Pick<StepOutput, "label" | "tone"> | null;
 }
 
 /** "Comes from" / "Leads to" of the step panel: the linked steps, each with Open and Remove. */
@@ -903,6 +1020,7 @@ function LinkList({
   onOpen,
   onUnlink,
   empty,
+  single = false,
 }: {
   title: string;
   links: LinkItem[];
@@ -910,6 +1028,8 @@ function LinkList({
   onOpen: (id: string) => void;
   onUnlink: (edgeId: string) => void;
   empty: string;
+  /** one answer's links: only one may be there */
+  single?: boolean;
 }) {
   return (
     <div className="space-y-1.5">
@@ -921,14 +1041,14 @@ function LinkList({
               key={l.edgeId}
               className="flex items-center gap-2 rounded-md bg-slate-50 px-2 py-1 text-xs text-slate-700"
             >
-              {l.branch ? (
+              {l.answer ? (
                 <span
                   className={cn(
                     "shrink-0 rounded-full border px-1.5 text-[10px] font-bold",
-                    BRANCH_LOOK[l.branch].tone,
+                    TONE_LOOK[l.answer.tone].chip,
                   )}
                 >
-                  {BRANCH_LOOK[l.branch].label}
+                  {l.answer.label}
                 </span>
               ) : (
                 <ArrowRight className="h-3 w-3 shrink-0 text-slate-400" />
@@ -959,8 +1079,39 @@ function LinkList({
       ) : (
         <p className="text-xs text-slate-500">{empty}</p>
       )}
+      {single && links.length > 1 && (
+        <p className="text-[11px] font-medium text-red-600">
+          {ONE_LINK_PER_ANSWER}
+        </p>
+      )}
     </div>
   );
+}
+
+/** As the server says it when an answer has two links */
+const ONE_LINK_PER_ANSWER =
+  "Each answer links to one step only: to do two things, link them one after the other. Remove one of these links.";
+
+/** The panel's "go to" title and empty text for each answer of a step */
+function outputText(
+  kind: FlowNodeType,
+  o: StepOutput,
+  noun: string,
+): { title: string; empty: string } {
+  if (kind === "wait_change")
+    return o.key === "moved"
+      ? {
+          title: "If the stage or sub-stage changes, go to",
+          empty: `Nothing: a ${noun} whose stage changes stops here.`,
+        }
+      : {
+          title: "If time is up with no change, go to",
+          empty: `Nothing: a ${noun} with no change stops here.`,
+        };
+  return {
+    title: o.key === "else" ? "Otherwise, go to" : `${o.label}, go to`,
+    empty: `Nothing: ${o.key === "else" ? "those that match no branch" : "those that match it"} stop here.`,
+  };
 }
 
 const TRIGGERS: { value: FlowStartTrigger; label: string; hint: string }[] = [
@@ -996,7 +1147,7 @@ function AudiencePicker({
         Who is this workflow for?
       </p>
       <div
-        className="grid grid-cols-3 gap-1.5"
+        className="grid grid-cols-2 gap-1.5"
         role="radiogroup"
         aria-label="Who the workflow is for"
       >
@@ -1103,16 +1254,16 @@ function StartSettings({
           </p>
         )}
         <MatchCount audience={audience} conditions={data.conditions} />
-        {audience === "leads" &&
-          data.trigger === "event" &&
+        {data.trigger === "event" &&
           data.conditions.length > 0 &&
           (data.events.includes("stage_changed") ||
-            data.events.includes("lead_updated")) && (
+            data.events.includes("lead_updated") ||
+            data.events.includes("partner_stage_changed")) && (
             <p className="rounded-md bg-sky-50 px-2.5 py-1.5 text-[11px] leading-4 text-sky-800">
-              On a stage change or a details update, these conditions check
-              the lead as it was <b>before</b> the change (e.g. Stage is
-              Untouched = it was Untouched). The If / Else steps after the
-              Start check it as it is <b>after</b> the change.
+              On a stage change{audience === "leads" ? " or a details update" : ""},
+              these conditions check the {noun} as it was <b>before</b> the
+              change (e.g. Stage is Untouched = it was Untouched). The Split
+              steps after the Start check it as it is <b>after</b> the change.
             </p>
           )}
       </div>
@@ -1258,101 +1409,496 @@ function StartSettings({
   );
 }
 
-/** If / Else: the conditions and, for leads, the checks since the last message */
-function ConditionSettings({
+/** Split → a branch's "only when the update changed": lead fields picked one by one (any of them counts) */
+function ChangedFields({
+  value,
+  onChange,
+  error,
+}: {
+  value: string[];
+  onChange: (next: string[]) => void;
+  error?: string;
+}) {
+  const { data } = useFlowOptionsQuery();
+  const options = data?.data.leadUpdateFields ?? [];
+  const label = (key: string) =>
+    options.find((f) => f.value === key)?.label ?? fieldLabel(key);
+  return (
+    <div className="space-y-1">
+      <p className="text-[11px] text-slate-600">
+        Only when the “details updated” change was to
+        {value.length ? " one of:" : " (optional):"}
+      </p>
+      {value.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {value.map((key) => (
+            <span
+              key={key}
+              className="flex items-center gap-1 rounded-md bg-white px-1.5 py-0.5 text-[11px] text-slate-700 ring-1 ring-slate-200"
+            >
+              {label(key)}
+              <button
+                type="button"
+                aria-label={`Remove ${label(key)}`}
+                onClick={() => onChange(value.filter((k) => k !== key))}
+                className="rounded text-slate-400 hover:text-red-600"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <SearchSelect
+        ariaLabel="Add a lead field"
+        placeholder="Add a field…"
+        searchPlaceholder="Search lead fields…"
+        invalid={!!error}
+        options={options
+          .filter((f) => !value.includes(f.value))
+          .map((f) => ({ value: f.value, label: f.label }))}
+        value=""
+        onChange={(key) => key && onChange([...value, key])}
+      />
+      {error && <p className="text-[11px] font-medium text-red-600">{error}</p>}
+    </div>
+  );
+}
+
+/** A stage with its sub-stages, as the branch helper offers them */
+type StageChoice = { _id: string; name: string; subStages: { _id: string; name: string }[] };
+
+/**
+ * A partner lead's stages from its filter fields: the Stage options, each with the Sub-stage options named
+ * "<stage> › <sub-stage>" (the Partner Leads filter's own list, so no Channel Partner permission is needed).
+ */
+function partnerStages(fields: FilterField[]): StageChoice[] {
+  const stages = fields.find((f) => f.key === "stage")?.options ?? [];
+  const subs = fields.find((f) => f.key === "subStage")?.options ?? [];
+  return stages.map((s) => ({
+    _id: s.value,
+    name: s.label,
+    subStages: subs
+      .filter((x) => x.label.startsWith(`${s.label} › `))
+      .map((x) => ({ _id: x.value, name: x.label.slice(s.label.length + 3) })),
+  }));
+}
+
+/**
+ * Split → "Add a branch per sub-stage": a stage's sub-stages (or the stage, when it has none), or every stage, each
+ * becomes a branch of its own, for a template per stage or sub-stage. Student or partner lead stages, by audience.
+ */
+function BranchHelper({
+  branches,
+  onAdd,
+  audience,
+  fields,
+}: {
+  branches: FlowSplitBranch[];
+  onAdd: (conditions: FilterCondition[][]) => string;
+  audience: FlowAudience;
+  fields: FilterField[];
+}) {
+  const { data } = useMasterBootstrapQuery(undefined, { skip: audience !== "leads" });
+  const [note, setNote] = useState("");
+  const stages: StageChoice[] =
+    audience === "leads"
+      ? (data?.data.stages ?? [])
+          .filter((s) => s.isActive)
+          .map((s) => ({
+            _id: s._id,
+            name: s.name,
+            subStages: (s.subStages ?? []).filter((x) => x.isActive),
+          }))
+      : partnerStages(fields);
+  const ALL = "__every_stage";
+  // a branch that asks exactly this already: not added twice
+  const asked = new Set(
+    branches
+      .filter((b) => b.conditions.length === 1 && !b.changed.length && !b.sameStage && !b.noWork)
+      .map((b) => `${b.conditions[0].field}:${String(b.conditions[0].value)}`),
+  );
+  const pick = (value: string) => {
+    if (!value) return;
+    const wanted: FilterCondition[] =
+      value === ALL
+        ? stages.map((s) => ({ field: "stage", op: "is", value: s._id }))
+        : (() => {
+            const subs = stages.find((s) => s._id === value)?.subStages ?? [];
+            return subs.length
+              ? subs.map((x) => ({ field: "subStage", op: "is", value: x._id }))
+              : [{ field: "stage", op: "is", value }];
+          })();
+    const fresh = wanted.filter(
+      (c) => !asked.has(`${c.field}:${String(c.value)}`),
+    );
+    setNote(fresh.length ? onAdd(fresh.map((c) => [c])) : "Those branches are already there.");
+  };
+  return (
+    <div className="space-y-1 rounded-lg bg-cyan-50/60 p-2.5">
+      <p className="text-[11px] font-medium text-cyan-900">
+        Add a branch per sub-stage
+      </p>
+      <SearchSelect
+        ariaLabel="Add a branch per sub-stage"
+        placeholder="Pick a stage…"
+        searchPlaceholder="Search stages…"
+        options={[
+          { value: ALL, label: "Every stage (a branch each)" },
+          ...stages.map((s) => {
+            const subs = s.subStages;
+            return {
+              value: s._id,
+              label: s.name,
+              hint: subs.length
+                ? `${subs.length} sub-stage branch${subs.length === 1 ? "" : "es"}: ${subs.map((x) => x.name).join(", ")}`
+                : "one branch: no sub-stages",
+            };
+          }),
+        ]}
+        value=""
+        onChange={pick}
+      />
+      {note && <p className="text-[11px] text-cyan-900">{note}</p>}
+    </div>
+  );
+}
+
+/** Split: its branches in order (the first the lead matches wins), Otherwise for the rest */
+function SplitSettings({
   data,
   fields,
   errors,
   onChange,
-  onEditConditions,
+  onEditBranch,
+  watchesUpdates,
   audience,
 }: {
   data: StepData;
   fields: FilterField[];
   errors: Record<string, string>;
   onChange: (patch: Partial<StepData>) => void;
-  onEditConditions: () => void;
+  onEditBranch: (key: string) => void;
+  /** a Start of this workflow listens to "details updated": a branch may ask which field the update changed */
+  watchesUpdates: boolean;
   audience: FlowAudience;
 }) {
+  const branches = data.branches;
   const noun = AUDIENCE_LOOK[audience].noun;
-  const examples =
-    audience === "leads"
-      ? "stage, gender, program, age, city, source… any lead-list filter works"
-      : audience === "partners"
-        ? "stage, business type, partner status, city, owner… any Partner Leads filter works"
-        : "role, team, designation, reporting manager…";
+  // the checks since the last message need a stage and work on the person: student and partner leads
+  const checks = STAGE_AUDIENCES.includes(audience);
+  const set = (next: FlowSplitBranch[]) => onChange({ branches: next });
+  const patch = (key: string, change: Partial<FlowSplitBranch>) =>
+    set(branches.map((x) => (x.key === key ? { ...x, ...change } : x)));
+  const move = (j: number, by: -1 | 1) => {
+    const next = [...branches];
+    [next[j], next[j + by]] = [next[j + by], next[j]];
+    set(next);
+  };
+  /** new branches, one per list of conditions, as many as fit; says what it did */
+  const addBranches = (lists: FilterCondition[][]): string => {
+    const next = [...branches];
+    let added = 0;
+    for (const conditions of lists) {
+      const key = newBranchKey(next);
+      if (!key) break;
+      next.push({ key, conditions, changed: [], sameStage: false, noWork: false });
+      added++;
+    }
+    set(next);
+    const left = lists.length - added;
+    return left
+      ? `${added} added; ${left} more did not fit (a Split holds at most ${SPLIT_MAX_BRANCHES} branches).`
+      : `${added} branch${added === 1 ? "" : "es"} added.`;
+  };
+  const full = branches.length >= SPLIT_MAX_BRANCHES;
+  const iconButton =
+    "rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30 disabled:hover:bg-transparent";
   return (
     <div className="space-y-3">
-      <div className="space-y-1.5">
-        <p className="text-xs font-medium text-slate-700">
-          The {noun} matches all of these
-        </p>
-        {data.conditions.length ? (
-          <div className="flex flex-wrap gap-1.5">
-            {data.conditions.map((c, i) => (
-              <span
-                key={i}
-                className="rounded-md bg-amber-50 px-2 py-0.5 text-xs text-amber-900 ring-1 ring-amber-200"
+      <p className="text-[11px] leading-4 text-slate-500">
+        Each {noun} goes down the <b>first</b> branch it matches, from the top;
+        one that matches none goes down <b>Otherwise</b> (one branch +
+        Otherwise = if / else). It checks the {noun} as it is now, after the
+        change that brought it here.
+      </p>
+      <ol className="space-y-2">
+        {branches.map((b, j) => {
+          const problem =
+            errors[`branches.${j}.conditions`] ?? errors[`branches.${j}.key`];
+          return (
+            <li
+              key={b.key}
+              className={cn(
+                "space-y-1.5 rounded-lg border bg-white p-2.5",
+                problem ? "border-red-300" : "border-slate-200",
+              )}
+            >
+              <div className="flex items-center gap-1">
+                <span className="rounded-full border border-cyan-300 bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-cyan-800">
+                  Branch {j + 1}
+                </span>
+                <span className="ml-auto flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    className={iconButton}
+                    disabled={j === 0}
+                    onClick={() => move(j, -1)}
+                    aria-label={`Move branch ${j + 1} up`}
+                    title="Move up: checked earlier"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    className={iconButton}
+                    disabled={j === branches.length - 1}
+                    onClick={() => move(j, 1)}
+                    aria-label={`Move branch ${j + 1} down`}
+                    title="Move down: checked later"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    className={cn(iconButton, "hover:bg-red-50 hover:text-red-600")}
+                    disabled={branches.length === 1}
+                    onClick={() => set(branches.filter((x) => x.key !== b.key))}
+                    aria-label={`Remove branch ${j + 1}`}
+                    title={
+                      branches.length === 1
+                        ? "A Split keeps at least one branch"
+                        : "Remove this branch and its link"
+                    }
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </span>
+              </div>
+              {b.conditions.length ? (
+                <div className="flex flex-wrap gap-1">
+                  {b.conditions.map((c, i) => (
+                    <span
+                      key={i}
+                      className="rounded-md bg-cyan-50 px-2 py-0.5 text-xs text-cyan-900 ring-1 ring-cyan-200"
+                    >
+                      {describeCondition(c, fields)}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500">
+                  {b.changed.length || b.sameStage || b.noWork
+                    ? `Any ${noun} (the checks below decide).`
+                    : "No condition yet."}
+                </p>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onEditBranch(b.key)}
               >
-                {describeCondition(c, fields)}
-              </span>
+                <Filter className="h-3.5 w-3.5" />{" "}
+                {b.conditions.length ? "Change conditions" : "Add conditions"}
+              </Button>
+              {audience === "leads" &&
+                (watchesUpdates || b.changed.length > 0) && (
+                  <ChangedFields
+                    value={b.changed}
+                    onChange={(changed) => patch(b.key, { changed })}
+                    error={errors[`branches.${j}.changed`]}
+                  />
+                )}
+              {checks && (
+                <div className="space-y-1 rounded-md bg-slate-50 px-2 py-1.5">
+                  <p className="text-[11px] text-slate-600">
+                    And since its last message in this workflow (optional):
+                  </p>
+                  <label className="flex items-start gap-2 text-[11px] text-slate-700">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 h-3.5 w-3.5 accent-cyan-600"
+                      checked={!!b.sameStage}
+                      onChange={(e) => patch(b.key, { sameStage: e.target.checked })}
+                    />
+                    its stage and sub-stage didn’t change
+                  </label>
+                  <label className="flex items-start gap-2 text-[11px] text-slate-700">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 h-3.5 w-3.5 accent-cyan-600"
+                      checked={!!b.noWork}
+                      onChange={(e) => patch(b.key, { noWork: e.target.checked })}
+                    />
+                    nobody worked on it (a call, a note, a stage change, an edit)
+                  </label>
+                </div>
+              )}
+              {problem && (
+                <p className="text-[11px] font-medium text-red-600">
+                  {problem}
+                </p>
+              )}
+            </li>
+          );
+        })}
+        <li className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-2.5 py-2 text-xs text-slate-600">
+          <span className="font-semibold">Otherwise</span>: those that match no
+          branch
+        </li>
+      </ol>
+      {errors.branches && (
+        <p className="text-[11px] font-medium text-red-600">
+          {errors.branches}
+        </p>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={full}
+        title={full ? `At most ${SPLIT_MAX_BRANCHES} branches` : undefined}
+        onClick={() => addBranches([[]])}
+      >
+        <Plus className="h-3.5 w-3.5" /> Add a branch
+      </Button>
+      {STAGE_AUDIENCES.includes(audience) && (
+        <BranchHelper
+          branches={branches}
+          onAdd={addBranches}
+          audience={audience}
+          fields={fields}
+        />
+      )}
+      <p className="text-[11px] leading-4 text-slate-500">
+        Link each branch to its own step (a Send with that stage’s templates):
+        click the label on a link to pick its branch. A branch with no link =
+        those {noun}s stop here.
+      </p>
+    </div>
+  );
+}
+
+/** Wait for stage change: how long at most, and from when */
+function WaitChangeSettings({
+  data,
+  errors,
+  onChange,
+}: {
+  data: StepData;
+  errors: Record<string, string>;
+  onChange: (patch: Partial<StepData>) => void;
+}) {
+  // on while the box is being retyped (an empty box is 0 minutes, which would mean no limit)
+  const [limited, setLimited] = useState(() => waitMinutes(data) > 0);
+  return (
+    <div className="space-y-3">
+      <p className="text-[11px] leading-4 text-slate-500">
+        The lead waits here until its stage or sub-stage changes, then goes
+        down <b className="text-violet-700">Changed</b> (link it to a Split that
+        sends the new stage’s templates). If time is up first, it goes down{" "}
+        <b className="text-amber-700">No change</b> (link it to your nurturing
+        message).
+      </p>
+      <label className="flex items-center gap-2 text-sm text-slate-700">
+        <Switch
+          checked={limited}
+          onChange={(on) => {
+            setLimited(on);
+            onChange(on ? { amount: 2, unit: 1440 } : { amount: 0 });
+          }}
+          label="Time limit"
+        />{" "}
+        {limited ? "Time limit" : "No time limit: only a stage change moves it on"}
+      </label>
+      {limited && (
+        <div className="space-y-2">
+          {!waitMinutes(data) && (
+            <p className="text-[11px] font-medium text-amber-700">
+              Enter how long, or switch the time limit off: as it is, there is
+              no limit.
+            </p>
+          )}
+          <div className="flex gap-2">
+            <Input
+              type="number"
+              min={1}
+              aria-label="How long at most"
+              value={data.amount || ""}
+              onChange={(e) => onChange({ amount: Number(e.target.value) })}
+              className="w-24"
+            />
+            <select
+              aria-label="Unit"
+              value={data.unit}
+              onChange={(e) => onChange({ unit: Number(e.target.value) })}
+              className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-slate-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-200"
+            >
+              {DELAY_UNITS.map((u) => (
+                <option key={u.value} value={u.value}>
+                  {u.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div
+            className="space-y-1.5"
+            role="radiogroup"
+            aria-label="Count the time from"
+          >
+            <p className="text-xs font-medium text-slate-700">
+              Count the time from
+            </p>
+            {(
+              [
+                [
+                  false,
+                  "When the lead reaches this step",
+                  "A lead that has sat in its stage for a while still gets the whole time.",
+                ],
+                [
+                  true,
+                  "When the lead entered its current stage",
+                  "Or this workflow’s last message to it, if later. A lead already longer in its stage moves on at once: use it with a Run now Start to reach old leads.",
+                ],
+              ] as const
+            ).map(([value, label, hint]) => (
+              <label
+                key={String(value)}
+                className={cn(
+                  "flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-xs",
+                  data.fromStageEntry === value
+                    ? "border-violet-400 bg-violet-50/60"
+                    : "border-slate-200 hover:border-slate-300",
+                )}
+              >
+                <input
+                  type="radio"
+                  className="mt-0.5 accent-violet-600"
+                  checked={data.fromStageEntry === value}
+                  onChange={() => onChange({ fromStageEntry: value })}
+                />
+                <span>
+                  <span className="block font-medium text-slate-800">
+                    {label}
+                  </span>
+                  <span className="block text-slate-500">{hint}</span>
+                </span>
+              </label>
             ))}
           </div>
-        ) : (
-          <p className="text-xs text-slate-500">
-            No condition yet: {examples}.
-          </p>
-        )}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={onEditConditions}
-        >
-          <Filter className="h-3.5 w-3.5" />{" "}
-          {data.conditions.length ? "Change conditions" : "Add conditions"}
-        </Button>
-      </div>
-      {audience !== "counsellors" && (
-        <div className="space-y-1.5 rounded-lg bg-slate-50 p-2.5">
-          <p className="text-xs font-medium text-slate-700">
-            And since the {noun}’s last message in this workflow
-          </p>
-          <label className="flex items-start gap-2 text-xs text-slate-700">
-            <input
-              type="checkbox"
-              className="mt-0.5 h-3.5 w-3.5 accent-amber-600"
-              checked={data.sameStage}
-              onChange={(e) => onChange({ sameStage: e.target.checked })}
-            />
-            its stage and sub-stage didn’t change
-          </label>
-          <label className="flex items-start gap-2 text-xs text-slate-700">
-            <input
-              type="checkbox"
-              className="mt-0.5 h-3.5 w-3.5 accent-amber-600"
-              checked={data.noWork}
-              onChange={(e) => onChange({ noWork: e.target.checked })}
-            />
-            nobody worked on it (a call, a note, a stage change, an edit)
-          </label>
-          <p className="text-[11px] leading-4 text-slate-500">
-            Before any message, these count from when it came into the workflow.
-            Put a Wait before this step to give it time.
-          </p>
         </div>
       )}
-      {errors.conditions && (
+      {errors.delayMinutes && (
         <p className="text-[11px] font-medium text-red-600">
-          {errors.conditions}
+          {errors.delayMinutes}
         </p>
       )}
       <p className="text-[11px] leading-4 text-slate-500">
-        Those that match go down the{" "}
-        <span className="font-semibold text-emerald-700">Yes</span> link, the
-        others down the <span className="font-semibold text-red-700">No</span>{" "}
-        link. Click Yes / No on a link to switch it. No link for an answer =
-        they stop here.
+        To send nurturing again every so often, link No change → Send → back to
+        this step. Each time a lead reaches this step after a stage change, its
+        time starts over.
       </p>
     </div>
   );
@@ -1508,6 +2054,8 @@ export function StepPanel({
   onOpenStep,
   onClose,
   onEditConditions,
+  onEditBranch,
+  watchesUpdates,
   flowId,
   audience,
   onAudience,
@@ -1527,6 +2075,10 @@ export function StepPanel({
   onOpenStep: (id: string) => void;
   onClose: () => void;
   onEditConditions: () => void;
+  /** Split: edit one branch's conditions */
+  onEditBranch: (key: string) => void;
+  /** a Start of this workflow listens to "details updated" */
+  watchesUpdates: boolean;
   flowId: string;
   /** who the workflow is for (changed on the Start) */
   audience: FlowAudience;
@@ -1539,8 +2091,12 @@ export function StepPanel({
   const section = "space-y-3 rounded-xl border border-slate-200 bg-white p-3.5";
   const heading =
     "text-[11px] font-semibold uppercase tracking-wide text-slate-500";
-  const yes = outgoing.filter((l) => l.branch === "yes");
-  const no = outgoing.filter((l) => l.branch === "no");
+  // a step whose links follow an answer lists them per answer; links following none of them need fixing
+  const outputs = outputsOf(data);
+  const stray = outputs.length
+    ? outgoing.filter((l) => !outputs.some((o) => o.key === l.branch))
+    : [];
+  const noun = AUDIENCE_LOOK[audience].noun;
   return (
     <div className="flex h-full flex-col">
       <div className="border-b border-slate-200 px-4 pt-3">
@@ -1620,21 +2176,6 @@ export function StepPanel({
                 />
               </>
             )}
-            {data.kind === "condition" && (
-              <>
-                <p className={heading}>
-                  If the {AUDIENCE_LOOK[audience].noun}…
-                </p>
-                <ConditionSettings
-                  data={data}
-                  fields={fields}
-                  errors={errors}
-                  onChange={onChange}
-                  onEditConditions={onEditConditions}
-                  audience={audience}
-                />
-              </>
-            )}
             {data.kind === "send" && (
               <>
                 <p className={heading}>Messages</p>
@@ -1650,6 +2191,30 @@ export function StepPanel({
               <>
                 <p className={heading}>Wait</p>
                 <WaitFields data={data} errors={errors} onChange={onChange} />
+              </>
+            )}
+            {data.kind === "split" && (
+              <>
+                <p className={heading}>Branches</p>
+                <SplitSettings
+                  data={data}
+                  fields={fields}
+                  errors={errors}
+                  onChange={onChange}
+                  onEditBranch={onEditBranch}
+                  watchesUpdates={watchesUpdates}
+                  audience={audience}
+                />
+              </>
+            )}
+            {data.kind === "wait_change" && (
+              <>
+                <p className={heading}>Wait for stage change</p>
+                <WaitChangeSettings
+                  data={data}
+                  errors={errors}
+                  onChange={onChange}
+                />
               </>
             )}
             {errors.step && (
@@ -1670,24 +2235,44 @@ export function StepPanel({
                 empty="Nothing leads here yet. Link a step into this one."
               />
             )}
-            {data.kind === "condition" ? (
+            {outputs.length ? (
               <>
-                <LinkList
-                  title="If Yes, go to"
-                  links={yes}
-                  editable={editable}
-                  onOpen={onOpenStep}
-                  onUnlink={onUnlink}
-                  empty="Nothing: those that answer Yes stop here."
-                />
-                <LinkList
-                  title="If No, go to"
-                  links={no}
-                  editable={editable}
-                  onOpen={onOpenStep}
-                  onUnlink={onUnlink}
-                  empty="Nothing: those that answer No stop here."
-                />
+                {outputs.map((o) => {
+                  const text = outputText(data.kind, o, noun);
+                  return (
+                    <LinkList
+                      key={o.key}
+                      title={text.title}
+                      links={outgoing.filter((l) => l.branch === o.key)}
+                      editable={editable}
+                      onOpen={onOpenStep}
+                      onUnlink={onUnlink}
+                      empty={text.empty}
+                      single
+                    />
+                  );
+                })}
+                {stray.length > 0 && (
+                  <div className="space-y-1">
+                    <LinkList
+                      title="Links to fix"
+                      links={stray}
+                      editable={editable}
+                      onOpen={onOpenStep}
+                      onUnlink={onUnlink}
+                      empty=""
+                    />
+                    <p className="text-[11px] font-medium text-red-600">
+                      These follow no answer of this step (a removed branch):
+                      pick one on the link, or remove it.
+                    </p>
+                  </div>
+                )}
+                {errors.links && (
+                  <p className="text-[11px] font-medium text-red-600">
+                    {errors.links}
+                  </p>
+                )}
               </>
             ) : (
               <LinkList
@@ -1740,11 +2325,12 @@ const MESSAGE_TONE = (status: string) =>
         ? "text-red-700"
         : "text-slate-500";
 
-/** A step of a run in words: "If / Else → Yes", "Send → sent", "Wait → until 16 Dec 10:00" */
+/** A step of a run in words: "Split → Branch 2", "Send → sent", "Wait → until 16 Dec 10:00" */
 const RESULT_TEXT: Record<string, string> = {
   started: "came in",
-  yes: "Yes",
-  no: "No",
+  else: "Otherwise",
+  moved: "Changed",
+  still: "No change (time up)",
   sent: "sent",
   scheduled: "held for the bulk window",
   skipped: "nothing sent",
@@ -1835,13 +2421,18 @@ function RunRow({ run }: { run: FlowRunDoc }) {
           <ol className="space-y-0.5 border-l-2 border-slate-100 pl-2">
             {run.steps.map((s, i) => {
               const kind = s.type ? KIND_LOOK[s.type] : null;
+              // a Split's answer: its note names it ("Branch 2", "Otherwise")
+              const branch = /^b\d+$/.test(s.result) || s.result === "else";
               return (
                 <li key={i} className="text-slate-600">
                   <span className="font-medium" style={{ color: kind?.color }}>
                     {kind?.label ?? "Deleted step"}
                   </span>{" "}
-                  → {RESULT_TEXT[s.result] ?? s.result}
-                  {s.note && s.result !== "started" ? (
+                  →{" "}
+                  {branch
+                    ? s.note || (RESULT_TEXT[s.result] ?? s.result)
+                    : (RESULT_TEXT[s.result] ?? s.result)}
+                  {s.note && s.result !== "started" && !branch ? (
                     <span className="text-slate-400"> · {s.note}</span>
                   ) : null}
                 </li>

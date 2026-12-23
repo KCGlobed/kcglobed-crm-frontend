@@ -64,7 +64,7 @@ export function WorkflowsList({ editable, creating, onCreateClose, onNew }: { ed
         <EmptyState
           icon={GitBranch}
           title="No workflows yet"
-          description="A workflow is for students, Channel Partners or counsellors. It starts with a Start (an event, a schedule or Run now), then If / Else steps on any condition, Send steps (SMS, WhatsApp, email, and for counsellors a CRM notification) and Wait steps in between."
+          description="A workflow is for students or Channel Partners. It starts with a Start (an event, a schedule or Run now), then Split steps (if / else, a branch per stage or any condition), Send steps (SMS, WhatsApp, email), Wait steps and Wait for stage change steps in between."
           action={editable ? <Button size="sm" onClick={onNew}><Plus className="h-3.5 w-3.5" /> New workflow</Button> : undefined}
         />
       ) : (
@@ -181,7 +181,7 @@ function NewWorkflowModal({ onClose }: { onClose: () => void }) {
         />
       </FormField>
       <FormField label="Who is it for?" hint="You can change it later on the Start step">
-        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Who the workflow is for">
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Who the workflow is for">
           {FLOW_AUDIENCES.map((a) => {
             const look = AUDIENCE_LOOK[a]
             const Icon = look.icon

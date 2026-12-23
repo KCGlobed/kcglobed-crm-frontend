@@ -2,13 +2,20 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  ADDABLE,
+  addableFor,
+  answerOf,
   blankData,
   clampPanelWidth,
   facingHandles,
   facingSide,
+  FLOW_AUDIENCES,
+  KIND_LOOK,
   linkBranch,
   linksIn,
+  newBranchKey,
   nextBranch,
+  outputsOf,
   PANEL_DEFAULT,
   PANEL_MIN,
   placeBeside,
@@ -18,6 +25,7 @@ import {
   rulesSummary,
   scheduleEndText,
   startSummary,
+  waitChangeLabel,
   waitLabel,
   waitMinutes,
 } from './workflowShared.ts'
@@ -152,23 +160,101 @@ describe('linksIn (which way the link of a + goes)', () => {
   })
 })
 
-describe('nextBranch (a new link out of an If / Else)', () => {
-  test('the first link is Yes, the second No', () => {
-    assert.equal(nextBranch([]), 'yes')
-    assert.equal(nextBranch(['yes']), 'no')
+describe('nextBranch (a new link out of a yes / no Split: one branch and Otherwise)', () => {
+  const yesNo = ['b1', 'else']
+  test('the first link is Branch 1, the second Otherwise', () => {
+    assert.equal(nextBranch([], yesNo), 'b1')
+    assert.equal(nextBranch(['b1'], yesNo), 'else')
   })
-  test('once both are there, another one is Yes again (it can be flipped on the link)', () => {
-    assert.equal(nextBranch(['yes', 'no']), 'yes')
-    assert.equal(nextBranch(['no']), 'yes')
+  test('once both are there, another one is Branch 1 again (it can be flipped on the link)', () => {
+    assert.equal(nextBranch(['b1', 'else'], yesNo), 'b1')
+    assert.equal(nextBranch(['else'], yesNo), 'b1')
+  })
+})
+
+describe('nextBranch with a step\'s own answers', () => {
+  const split = ['b1', 'b3', 'else']
+  test('a Split: its branches in order, then Otherwise', () => {
+    assert.equal(nextBranch([], split), 'b1')
+    assert.equal(nextBranch(['b1'], split), 'b3')
+    assert.equal(nextBranch(['b1', 'b3'], split), 'else')
+  })
+  test('all taken: the first again (picked on the link)', () => {
+    assert.equal(nextBranch(['b1', 'b3', 'else'], split), 'b1')
+  })
+  test('a Wait for stage change: Changed, then No change', () => {
+    assert.equal(nextBranch([], ['moved', 'still']), 'moved')
+    assert.equal(nextBranch(['moved'], ['moved', 'still']), 'still')
   })
 })
 
 describe('linkBranch', () => {
-  test('keeps yes / no, anything else is no answer', () => {
-    assert.equal(linkBranch({ branch: 'yes' }), 'yes')
-    assert.equal(linkBranch({ branch: 'no' }), 'no')
+  test('the If / Else answers are gone (now Branch 1 / Otherwise), anything else is no answer', () => {
+    assert.equal(linkBranch({ branch: 'yes' }), null)
+    assert.equal(linkBranch({ branch: 'no' }), null)
     assert.equal(linkBranch({ branch: 'maybe' }), null)
     assert.equal(linkBranch(undefined), null)
+  })
+  test('keeps Split and Wait for stage change answers', () => {
+    for (const key of ['b1', 'b9', 'b10', 'b20', 'else', 'moved', 'still']) assert.equal(linkBranch({ branch: key }), key)
+    for (const key of ['b0', 'b21', 'b01', 'B1', 'otherwise']) assert.equal(linkBranch({ branch: key }), null)
+  })
+})
+
+describe('outputsOf (the answers a step\'s links follow)', () => {
+  test('a new Split: Branch 1 and Otherwise (an if / else)', () => {
+    assert.deepEqual(outputsOf(blankData('split')).map((o) => [o.key, o.label]), [['b1', 'Branch 1'], ['else', 'Otherwise']])
+  })
+  test('Split: its branches in their order, named by place, then Otherwise', () => {
+    const d = { ...blankData('split'), branches: [{ key: 'b4', conditions: [], changed: [] }, { key: 'b1', conditions: [], changed: [] }] }
+    assert.deepEqual(outputsOf(d).map((o) => [o.key, o.label]), [['b4', 'Branch 1'], ['b1', 'Branch 2'], ['else', 'Otherwise']])
+  })
+  test('Wait for stage change: Changed and No change', () => {
+    assert.deepEqual(outputsOf(blankData('wait_change')).map((o) => o.label), ['Changed', 'No change'])
+  })
+  test('Start, Send and Wait have none', () => {
+    for (const kind of ['start', 'send', 'wait']) assert.deepEqual(outputsOf(blankData(kind)), [])
+  })
+  test('answerOf names a link\'s answer, or says its branch is gone', () => {
+    const outputs = outputsOf(blankData('split'))
+    assert.equal(answerOf('b1', outputs).label, 'Branch 1')
+    assert.deepEqual(answerOf('b7', outputs), { label: 'Removed branch', tone: 'removed' })
+  })
+})
+
+describe('newBranchKey (a new Split branch)', () => {
+  test('the lowest key not taken', () => {
+    assert.equal(newBranchKey([]), 'b1')
+    assert.equal(newBranchKey([{ key: 'b1' }, { key: 'b3' }]), 'b2')
+  })
+  test('none once all 20 are taken', () => {
+    const all = Array.from({ length: 20 }, (_, i) => ({ key: `b${i + 1}` }))
+    assert.equal(newBranchKey(all), null)
+  })
+})
+
+describe('Split and Wait for stage change', () => {
+  test('a new Split has one empty branch', () => {
+    assert.deepEqual(blankData('split').branches, [{ key: 'b1', conditions: [], changed: [], sameStage: false, noWork: false }])
+  })
+  test('a new Wait for stage change gives up after 2 days, counted from the step', () => {
+    const d = blankData('wait_change')
+    assert.equal(waitMinutes(d), 2 * 1440)
+    assert.equal(d.fromStageEntry, false)
+    assert.equal(waitChangeLabel(d), 'at most 2 days')
+    assert.equal(waitChangeLabel({ ...d, amount: 0 }), 'no time limit')
+  })
+  test('student and partner workflows offer both; the If / Else is gone', () => {
+    for (const audience of ['leads', 'partners']) {
+      assert.deepEqual(addableFor(audience), ['split', 'send', 'wait', 'wait_change'])
+    }
+    assert.ok(addableFor('counsellors').includes('split'))
+    assert.ok(!addableFor('counsellors').includes('wait_change'))
+    assert.ok(!ADDABLE.includes('condition'))
+    assert.ok(!('condition' in KIND_LOOK))
+  })
+  test('a new workflow is for students or partners (counsellor workflows are not offered for now)', () => {
+    assert.deepEqual(FLOW_AUDIENCES, ['leads', 'partners'])
   })
 })
 
@@ -180,7 +266,7 @@ describe('blankData (a new step)', () => {
   test('the other kinds start empty', () => {
     const send = blankData('send')
     assert.equal(send.sms.template, '')
-    assert.deepEqual(blankData('condition').conditions, [])
+    assert.deepEqual(blankData('split').conditions, [])
     assert.deepEqual(send.events, [])
   })
 })
