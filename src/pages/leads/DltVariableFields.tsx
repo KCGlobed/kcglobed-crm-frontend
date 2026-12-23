@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useListSavedTextsQuery, useMessagingOptionsQuery } from '../../services/messagingApi'
 import { FormField, Input, Select } from '../../components/ui/fields'
+import { SearchSelect } from '../../components/ui/SearchSelect'
 import { DLT_VAR_MAX, LEAD_FIELD_LABELS, dltVariable, leadFieldOf, leadFieldToken, type DltTag } from '../../lib/smsTemplate'
 import type { SavedText } from '../../types/models'
 
@@ -22,6 +23,8 @@ export function DltVariableFields({
   leadFields,
   savedTexts,
   markers,
+  columns = 2,
+  searchable = false,
 }: {
   variables: string[]
   errors: Record<string, string>
@@ -36,6 +39,10 @@ export function DltVariableFields({
   savedTexts?: SavedText[]
   /** SMS: the template's DLT tags in order (dltMarkers): each row says what its tag takes and limits the typed text */
   markers?: DltTag[]
+  /** 1 = one variable per row, for narrow places (the workflow step panel); default two side by side from sm up */
+  columns?: 1 | 2
+  /** the source and saved-text pickers get a search box (the workflow step panel) instead of a plain dropdown */
+  searchable?: boolean
 }) {
   const { data: options } = useMessagingOptionsQuery(undefined, { skip: !!leadFields })
   const { data: savedData } = useListSavedTextsQuery({ active: true }, { skip: !!savedTexts })
@@ -45,7 +52,7 @@ export function DltVariableFields({
   const [textMode, setTextMode] = useState<Record<number, boolean>>({})
   if (!variables.length) return null
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <div className={columns === 1 ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-3 sm:grid-cols-2'}>
       {variables.map((value, i) => {
         const named = leadFieldOf(value)
         const field = named && fields.some((f) => f.value === named) ? named : null
@@ -71,16 +78,39 @@ export function DltVariableFields({
             }
           >
             <div className="space-y-1.5">
-              <Select value={source} aria-label={`Variable ${i + 1} source`} onChange={(e) => pickSource(e.target.value)}>
-                <option value="">{customText ? 'Custom text (type below)' : 'Choose…'}</option>
-                <option value={TEXT_SOURCE}>Saved text</option>
-                {fields.map((f) => (
-                  <option key={f.value} value={f.value}>
-                    Lead · {f.label}
-                  </option>
-                ))}
-              </Select>
-              {source === TEXT_SOURCE && (
+              {searchable ? (
+                <SearchSelect
+                  ariaLabel={`Variable ${i + 1} source`}
+                  emptyOption={customText ? 'Custom text (type below)' : 'Choose…'}
+                  searchPlaceholder="Search lead fields…"
+                  invalid={!!errors[`variables.${i}`]}
+                  options={[{ value: TEXT_SOURCE, label: 'Saved text' }, ...fields.map((f) => ({ value: f.value, label: `Lead · ${f.label}`, group: 'Lead fields' }))]}
+                  value={source}
+                  onChange={pickSource}
+                />
+              ) : (
+                <Select value={source} aria-label={`Variable ${i + 1} source`} onChange={(e) => pickSource(e.target.value)}>
+                  <option value="">{customText ? 'Custom text (type below)' : 'Choose…'}</option>
+                  <option value={TEXT_SOURCE}>Saved text</option>
+                  {fields.map((f) => (
+                    <option key={f.value} value={f.value}>
+                      Lead · {f.label}
+                    </option>
+                  ))}
+                </Select>
+              )}
+              {source === TEXT_SOURCE && searchable && (
+                <SearchSelect
+                  ariaLabel={`Variable ${i + 1} saved text`}
+                  placeholder={saved.length ? 'Choose a text…' : 'No saved texts yet — add them under Communication → Texts'}
+                  searchPlaceholder="Search saved texts…"
+                  invalid={!!errors[`variables.${i}`]}
+                  options={saved.map((s) => ({ value: s._id, label: s.name, hint: s.text }))}
+                  value={entry?._id ?? ''}
+                  onChange={(id) => onChange(i, saved.find((s) => s._id === id)?.text ?? '')}
+                />
+              )}
+              {source === TEXT_SOURCE && !searchable && (
                 <Select
                   value={entry?._id ?? ''}
                   aria-label={`Variable ${i + 1} saved text`}

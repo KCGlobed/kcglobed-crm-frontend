@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   CalendarPlus,
   Eye,
+  Loader2,
   Mail,
   Ban,
   MessageCircle,
@@ -117,7 +118,19 @@ function OverviewTab({
   const [preview, setPreview] = useState<CallLog | null>(null)
   const [reupload, setReupload] = useState<CallLog | null>(null)
   const { data: notes } = useLeadNotesQuery(lead._id)
-  const { data: messages } = useLeadMessagesQuery(lead._id)
+  // A stage change (or any save of the lead) answers at once; the workflows it starts send their SMS / WhatsApp /
+  // email in the background. Read the messages again for a short while so those sends show up here as they go out.
+  const [watching, setWatching] = useState(false)
+  const savedAt = lead.updatedAt
+  const firstSave = useRef(savedAt)
+  useEffect(() => {
+    if (savedAt === firstSave.current) return
+    firstSave.current = savedAt
+    setWatching(true)
+    const stop = window.setTimeout(() => setWatching(false), 30_000)
+    return () => window.clearTimeout(stop)
+  }, [savedAt])
+  const { data: messages } = useLeadMessagesQuery(lead._id, { pollingInterval: watching ? 3000 : 0 })
   const { data: masters } = useMasterBootstrapQuery()
   const customDefs = masters?.data.customFields ?? []
   // The remark moves out of Additional Lead Information and into the Notes card below it
@@ -281,7 +294,12 @@ function OverviewTab({
   )
   const recentMessages = (
     <Card title="Recent Communications">
-      {!messages?.data.length && <p className="text-xs text-slate-400">Nothing Sent Yet</p>}
+      {watching && (
+        <p className="mb-1 flex items-center gap-1.5 text-xs text-brand-600" data-testid="automation-sending">
+          <Loader2 className="h-3 w-3 animate-spin" /> Checking automations — SMS / WhatsApp / Email will appear here as they go out
+        </p>
+      )}
+      {!messages?.data.length && !watching && <p className="text-xs text-slate-400">Nothing Sent Yet</p>}
       {messages?.data.slice(0, 5).map((m) => (
         <div key={m._id} className="flex items-start justify-between gap-2 border-b border-slate-50 py-1.5 text-xs last:border-0">
           <span className="min-w-0">

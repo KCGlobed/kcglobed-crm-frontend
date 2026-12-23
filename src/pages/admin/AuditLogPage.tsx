@@ -17,7 +17,7 @@ import { formatDateTime, parseApiError } from '../../lib/utils'
 import { useListParams } from '../../hooks/useListParams'
 import type { AuditLogEntry } from '../../types/models'
 import { CampaignAuditDetail, MessageAuditDetail } from './audit/CommunicationDetails'
-import { ChannelCell, LeadCell, ReasonCell, SourceCell, StatusCell } from './audit/CommunicationCells'
+import { ChannelCell, ClickCell, LeadCell, ReasonCell, SourceCell, StatusCell } from './audit/CommunicationCells'
 import { NotificationsLog } from './audit/NotificationsLog'
 import { ScheduledLog } from './audit/ScheduledLog'
 
@@ -127,6 +127,7 @@ export default function AuditLogPage() {
           { key: 'lead', header: 'Lead', render: (r) => <LeadCell entry={r} /> },
           { key: 'source', header: 'Sent from', render: (r) => <SourceCell entry={r} /> },
           { key: 'status', header: 'Status now', render: (r) => <StatusCell entry={r} /> },
+          { key: 'clicked', header: 'Link clicked', render: (r) => <ClickCell entry={r} /> },
           { key: 'reason', header: 'Reason / details', render: (r) => <ReasonCell entry={r} /> },
         ] as Column<AuditLogEntry>[])
       : [{ key: 'module', header: 'Module', render: (r: AuditLogEntry) => <span className="text-xs">{r.module}</span> }]),

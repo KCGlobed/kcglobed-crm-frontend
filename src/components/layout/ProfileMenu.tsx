@@ -43,7 +43,7 @@ function useSignOut() {
   )
 }
 
-/** A Super Admin's own alert channels: off = none of that channel's alerts reach them; the bell still lists them. */
+/** A Super Admin's own alert channels: off = none of that channel's alerts reach them, now or later. */
 function MyAlertsPanel({ alerts }: { alerts: MyAlerts }) {
   const dispatch = useAppDispatch()
   const [save] = useSetMyAlertsMutation()

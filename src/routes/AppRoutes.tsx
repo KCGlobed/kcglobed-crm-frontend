@@ -13,6 +13,8 @@ const SetPasswordPage = lazy(() => import('../pages/auth/SetPasswordPage'))
 const MessagingPage = lazy(() => import('../pages/admin/messaging/MessagingPage'))
 const EmailDesignerPage = lazy(() => import('../pages/admin/messaging/EmailDesignerPage'))
 const WhatsAppTemplateBuilder = lazy(() => import('../pages/admin/messaging/WhatsAppTemplateBuilder'))
+const AutomationPage = lazy(() => import('../pages/admin/automation/AutomationPage'))
+const WorkflowEditorPage = lazy(() => import('../pages/admin/automation/WorkflowEditorPage'))
 const RoundRobinPage = lazy(() => import('../pages/admin/RoundRobinPage'))
 const DashboardPage = lazy(() => import('../pages/dashboard/DashboardPage'))
 const LeadsListPage = lazy(() => import('../pages/leads/LeadsListPage'))
@@ -37,6 +39,7 @@ const CpLeadDetailPage = lazy(() => import('../pages/consultants/CpLeadDetailPag
 const CpFollowUpsPage = lazy(() => import('../pages/consultants/CpFollowUpsPage'))
 const CpStagesPage = lazy(() => import('../pages/consultants/CpStagesPage'))
 const CpTargetsPage = lazy(() => import('../pages/consultants/CpTargetsPage'))
+const CpDefaultPricingPage = lazy(() => import('../pages/consultants/CpPricing'))
 const CpReportsPage = lazy(() => import('../pages/consultants/CpReportsPage'))
 
 function PageLoader() {
@@ -110,6 +113,8 @@ export default function AppRoutes() {
         <Route path="admin/messaging" element={<RequirePermission module="communications" action="edit" or={{ module: 'consultants.communication', action: 'edit' }}><Lazy><MessagingPage /></Lazy></RequirePermission>} />
         <Route path="admin/messaging/email/:id" element={<RequirePermission module="communications" action="edit"><Lazy><EmailDesignerPage /></Lazy></RequirePermission>} />
         <Route path="admin/messaging/whatsapp/:id" element={<RequirePermission module="communications" action="edit"><Lazy><WhatsAppTemplateBuilder /></Lazy></RequirePermission>} />
+        <Route path="admin/automation" element={<RequirePermission module="automation" action="view" or={{ module: 'consultants.communication', action: 'edit' }}><Lazy><AutomationPage /></Lazy></RequirePermission>} />
+        <Route path="admin/automation/workflows/:id" element={<RequirePermission module="automation" action="view"><Lazy><WorkflowEditorPage /></Lazy></RequirePermission>} />
         <Route path="admin/round-robin" element={<RequirePermission module="round_robin"><Lazy><RoundRobinPage /></Lazy></RequirePermission>} />
         <Route path="admin/audit" element={<RequirePermission module="audit"><Lazy><AuditLogPage /></Lazy></RequirePermission>} />
         <Route path="admin/attendance" element={<RequirePermission module="attendance"><Lazy><AttendancePage /></Lazy></RequirePermission>} />
@@ -119,6 +124,7 @@ export default function AppRoutes() {
         <Route path="consultants/follow-ups" element={<RequirePermission module="consultants.follow_ups"><Lazy><CpFollowUpsPage /></Lazy></RequirePermission>} />
         <Route path="consultants/stages" element={<RequirePermission module="consultants.stages"><Lazy><CpStagesPage /></Lazy></RequirePermission>} />
         <Route path="consultants/targets" element={<RequirePermission module="consultants.targets"><Lazy><CpTargetsPage /></Lazy></RequirePermission>} />
+        <Route path="consultants/pricing" element={<RequirePermission module="consultants.pricing"><Lazy><CpDefaultPricingPage /></Lazy></RequirePermission>} />
         <Route path="consultants/reports" element={<RequirePermission module="consultants.reports"><Lazy><CpReportsPage /></Lazy></RequirePermission>} />
         {/* the Partner Communication page moved into Communication (Bulk sends / Automation → Channel Partners): old links land there */}
         <Route path="consultants/communication" element={<Navigate to="/app/admin/messaging?tab=campaigns&for=partners" replace />} />

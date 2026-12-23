@@ -2,7 +2,15 @@ import { api } from './api'
 import type {
   ApiListResponse,
   ApiResponse,
+  FilterField,
   AutomationBody,
+  FlowAudience,
+  FlowBody,
+  FlowDoc,
+  FlowPreview,
+  FlowRunDoc,
+  FlowSchedule,
+  FlowSummary,
   AutomationRow,
   CampaignPreview,
   CampaignRecipient,
@@ -179,6 +187,54 @@ export const messagingApi = api.injectEndpoints({
       query: (id) => ({ url: `/messaging/automations/${id}`, method: 'DELETE' }),
       invalidatesTags: (_r, error) => (error ? [] : ['Automations', 'Campaigns']),
     }),
+    /** Communication → Automation → Workflows: automations built from Start, Split, Send, Wait and Wait for stage change steps. */
+    listFlows: build.query<ApiResponse<FlowSummary[]>, void>({
+      query: () => '/messaging/flows',
+      providesTags: ['Flows'],
+    }),
+    getFlow: build.query<ApiResponse<FlowDoc>, string>({
+      query: (id) => `/messaging/flows/${id}`,
+      providesTags: (_r, _e, id) => [{ type: 'Flows', id }],
+    }),
+    createFlow: build.mutation<ApiResponse<FlowDoc>, FlowBody>({
+      query: (body) => ({ url: '/messaging/flows', method: 'POST', body }),
+      invalidatesTags: (_r, error) => (error ? [] : ['Flows']),
+    }),
+    /** Saves the canvas (steps + links) and / or the name; `{ isActive }` alone switches the workflow on or off. */
+    updateFlow: build.mutation<ApiResponse<FlowDoc>, { id: string; body: FlowBody }>({
+      query: ({ id, body }) => ({ url: `/messaging/flows/${id}`, method: 'PUT', body }),
+      invalidatesTags: (_r, error, { id }) => (error ? [] : ['Flows', { type: 'Flows', id }, 'MessageTemplates']),
+    }),
+    deleteFlow: build.mutation<ApiResponse<{ _id: string; name: string; cancelled: number }>, string>({
+      query: (id) => ({ url: `/messaging/flows/${id}`, method: 'DELETE' }),
+      invalidatesTags: (_r, error) => (error ? [] : ['Flows']),
+    }),
+    /** "Run now": the workflow's Start steps set to run by hand bring every live lead in (in the background). */
+    runFlowNow: build.mutation<ApiResponse<{ _id: string; name: string; starts: number; leads: number }>, string>({
+      query: (id) => ({ url: `/messaging/flows/${id}/run`, method: 'POST' }),
+      invalidatesTags: (_r, error, id) => (error ? [] : [{ type: 'Flows', id }]),
+    }),
+    /** A counsellor workflow's condition fields and the values its templates can be filled with. */
+    flowOptions: build.query<
+      ApiResponse<{
+        staffFields: FilterField[]
+        staffValues: { value: string; label: string }[]
+        /** the lead fields a "Lead details updated" Start can watch (custom ones as customFields.<key>) */
+        leadUpdateFields?: { value: string; label: string }[]
+      }>,
+      void
+    >({
+      query: () => '/messaging/flows/options',
+    }),
+    /** A Start's live hints: how many its conditions let in now, and its schedule's next runs. */
+    flowPreview: build.query<ApiResponse<FlowPreview>, { audience: FlowAudience; conditions: FilterCondition[]; schedule?: FlowSchedule | null }>({
+      query: (body) => ({ url: '/messaging/flows/preview', method: 'POST', body }),
+    }),
+    /** The latest leads that went through the workflow (or one step), with the steps they passed and what they were sent. */
+    listFlowRuns: build.query<ApiResponse<FlowRunDoc[]>, { id: string; node?: string }>({
+      query: ({ id, node }) => ({ url: `/messaging/flows/${id}/runs`, params: node ? { node } : {} }),
+      providesTags: (_r, _e, { id }) => [{ type: 'Flows', id }],
+    }),
     /** How many leads the conditions reach right now on the channel (the form's live count). */
     previewAutomationAudience: build.mutation<
       ApiResponse<{ matching: number; final: number; excluded: { optedOut: number; invalid: number; duplicate: number } }>,
@@ -349,6 +405,15 @@ export const {
   useUpdateAutomationMutation,
   useDeleteAutomationMutation,
   usePreviewAutomationAudienceMutation,
+  useListFlowsQuery,
+  useGetFlowQuery,
+  useCreateFlowMutation,
+  useUpdateFlowMutation,
+  useDeleteFlowMutation,
+  useRunFlowNowMutation,
+  useFlowOptionsQuery,
+  useFlowPreviewQuery,
+  useListFlowRunsQuery,
   useListStaffAlertsQuery,
   useUpdateStaffAlertMutation,
   useCreateStaffAlertMutation,

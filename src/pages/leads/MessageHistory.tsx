@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Check, CheckCheck, Clock, FileText, Mail, MessageSquareText, Paperclip } from 'lucide-react'
+import { AlertTriangle, Check, CheckCheck, Clock, FileText, Mail, MessageSquareText, MousePointerClick, Paperclip } from 'lucide-react'
 import { useLeadMessagesQuery } from '../../services/messagingApi'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -154,6 +154,14 @@ function EmailCard({ m }: { m: LeadMessage }) {
         <p className="mt-1 flex items-center gap-1 text-[10px] text-slate-500">
           {m.sentBy && <span>{m.sentBy} ·</span>}
           <span>{m.status === 'scheduled' && m.scheduledAt ? `Scheduled for ${formatDateTime(m.scheduledAt)}` : formatDateTime(whenOf(m))}</span>
+          {m.clickedAt && (
+            <span
+              className="inline-flex items-center gap-0.5 font-medium text-indigo-700"
+              title={`First clicked ${formatDateTime(m.clickedAt)} · ${m.clickCount ?? 1} click${(m.clickCount ?? 1) === 1 ? '' : 's'} in all`}
+            >
+              · <MousePointerClick className="h-3 w-3" /> Link clicked
+            </span>
+          )}
           <span className="ml-auto font-medium text-brand-700 group-open:hidden">Show email</span>
           <span className="ml-auto hidden font-medium text-brand-700 group-open:inline">Hide email</span>
         </p>

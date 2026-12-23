@@ -29,6 +29,7 @@ export type ModuleKey =
   | 'consultants.targets'
   | 'consultants.reports'
   | 'consultants.communication'
+  | 'consultants.pricing'
 
 export type ActionKey =
   | 'view'
@@ -60,11 +61,13 @@ export interface Ref {
 
 export type RoleKey = 'super_admin' | 'admin' | 'counsellor' | 'other'
 
-/** A user's alert channels (Users & Access form; a Super Admin's also in the profile menu); off = none of that channel's alerts reach them */
+/** A user's alert channels (Users & Access form; a Super Admin's also in the profile menu); off = none of that channel's alerts reach them, not even later */
 export interface MyAlerts {
   email: boolean
   sms: boolean
   push: boolean
+  /** off: nothing in the bell / View All */
+  bell: boolean
 }
 
 export interface User {
@@ -579,6 +582,10 @@ export type AuditLive =
       scheduledAt?: string
       /** false: the channel cannot report delivery (email today) */
       deliveryTracked?: boolean
+      /** Email link clicks: trackedLinks missing = sent before tracking, 0 = the email had no link */
+      trackedLinks?: number | null
+      clickedAt?: string
+      clickCount?: number
     }
   | {
       kind: 'campaign'
@@ -708,7 +715,26 @@ export interface CampaignRecipient {
   deliveredAt?: string
   /** WhatsApp: when the lead read it (blue ticks) */
   readAt?: string
+  /** Email: when the lead first clicked a link in it, and how many clicks in all */
+  clickedAt?: string
+  clickCount?: number
+  /** Email, the Clicked list: the latest click and each link with its clicks */
+  lastClickedAt?: string
+  links?: { url: string; clicks: number }[]
   createdAt: string
+  updatedAt?: string
+  sentBy?: string
+  /** what the reason means and what to do */
+  hint?: string
+  /** what happened to the message, step by step */
+  steps?: MessageStep[]
+}
+
+/** One step of what happened to an outgoing message (added → handed over → delivered / bounced / failed …). */
+export interface MessageStep {
+  at: string
+  title: string
+  detail?: string
 }
 
 export interface Pagination {
@@ -1618,6 +1644,9 @@ export interface LeadMessage {
   sentBy?: string
   sentAt?: string
   deliveredAt?: string
+  /** Email: when the lead first clicked a link in it, and how many clicks in all */
+  clickedAt?: string
+  clickCount?: number
   createdAt: string
   /** out = sent by the CRM (default); in = a WhatsApp reply from the lead */
   direction?: 'in' | 'out'
@@ -1918,11 +1947,28 @@ export interface CampaignRow {
   stalled?: boolean
   /** why messages did not reach the leads, grouped (detail view only) */
   reasons?: ReasonCount[]
-  failures?: { lead: string; name: string; to: string; status?: string; reason: string; detail?: string }[]
+  /** Email (detail view only): each link in it, how many leads clicked it and how many clicks in all */
+  links?: { url: string; leads: number; clicks: number }[]
+  /** Email (detail view only): link checkers' clicks (mail scanners), left out of every count */
+  botClicks?: number
+  failures?: {
+    _id?: string
+    leadId?: string
+    lead: string
+    name: string
+    to: string
+    status?: string
+    reason: string
+    detail?: string
+    /** what the reason means and what to do */
+    hint?: string
+    /** what happened to the message, step by step */
+    steps?: MessageStep[]
+  }[]
 }
 
 /** `totalSent` = everything that went out; `sent` = went out, delivery report still awaited (shown as Pending) */
-export type MetricStatus = 'queued' | 'totalSent' | 'sent' | 'delivered' | 'read' | 'undelivered' | 'bounced' | 'failed' | 'cancelled'
+export type MetricStatus = 'queued' | 'totalSent' | 'sent' | 'delivered' | 'read' | 'clicked' | 'undelivered' | 'bounced' | 'failed' | 'cancelled'
 export type DeliveryMetrics = Record<MetricStatus, number | null>
 
 /** One line of a bulk send's "why it did not go through" breakdown. */
@@ -2507,5 +2553,227 @@ export interface ReportRun {
   triggeredBy: { _id: string; name?: string } | null
   startedAt: string | null
   finishedAt: string | null
+  createdAt: string
+}
+
+/* ---------- Communication → Automation → Workflows (apps/messaging/flows.py) ---------- */
+
+export type FlowChannel = 'sms' | 'whatsapp' | 'email'
+
+export interface FlowTemplateRef {
+  _id: string
+  name: string
+  isActive: boolean
+  dltType?: 'implicit' | 'explicit' | 'promo' | null
+  variableCount: number
+}
+
+/** What a step has done: leads that passed it, leads waiting in it, and its messages by status */
+export interface FlowNodeStats {
+  runs: number
+  waiting: number
+  sent: number
+  delivered: number
+  scheduled: number
+  failed: number
+  cancelled: number
+  /** a Split: how many went down each branch ('b1' …, 'else'); a Wait for stage change: 'moved' / 'still' */
+  branches?: Record<string, number>
+}
+
+/**
+ * The blocks of a workflow: where leads come in, the messages, a pause, a many-way question (Split: the first branch
+ * the lead matches, else Otherwise; one branch is a yes / no question) and a pause until the stage changes (or time
+ * is up). The If / Else there was before Split is now a Split with one branch.
+ */
+export type FlowNodeType = 'start' | 'send' | 'wait' | 'split' | 'wait_change'
+/**
+ * One branch of a Split: conditions (all must match), "the update changed one of these fields" (student leads) and
+ * checks since the last message (student and partner leads)
+ */
+export interface FlowSplitBranch {
+  /** b1 … b20: the links out of the Split name it */
+  key: string
+  conditions: FilterCondition[]
+  /** lead field keys ("city", "customFields.x"): a "Lead details updated" that changed one of them */
+  changed: string[]
+  /** the stage didn't change since the lead's last message in this workflow (or since it came in) */
+  sameStage?: boolean
+  /** nobody worked on the lead since its last message in this workflow (or since it came in) */
+  noWork?: boolean
+}
+/** How a Start step brings leads in: on a lead event, on a schedule (every live lead), or by "Run now" */
+export type FlowStartTrigger = 'event' | 'schedule' | 'manual'
+export type FlowEvent = 'stage_changed' | 'lead_created' | 're_enquired' | 'lead_assigned' | 'lead_updated' | 'partner_created' | 'partner_stage_changed'
+/** Who a workflow is for, picked on its Start: student leads, Channel Partner leads, or counsellors (staff users) */
+export type FlowAudience = 'leads' | 'partners' | 'counsellors'
+/** A counsellor's CRM notification on a Send step (the bell); {first_name}, {lead_name} … are filled per counsellor */
+export interface FlowNotification {
+  title: string
+  text: string
+}
+export type FlowRecurrence = 'once' | 'daily' | 'weekly' | 'monthly'
+export interface FlowSchedule {
+  recurrence: FlowRecurrence
+  /** the first run, ISO date-time */
+  at: string | null
+  /** weekly: 0 = Monday … 6 = Sunday */
+  weekdays: number[]
+  /** a repeating schedule stops: never, after a date (endOn, YYYY-MM-DD), or after endAfter runs */
+  ends?: FlowScheduleEnd
+  endOn?: string | null
+  endAfter?: number | null
+}
+export type FlowScheduleEnd = 'never' | 'on' | 'after'
+
+/** What a workflow's Rules can stop a run on */
+export type FlowStopRule = 'stage_changed' | 'won' | 'opted_out' | 'replied'
+/** A workflow's Rules: they hold for every step of it */
+export interface FlowRules {
+  /** Send steps send only inside this window (local time; days 0 = Monday … 6 = Sunday) */
+  window: { enabled: boolean; from: string; to: string; days: number[] }
+  /** a Send step reached outside the window: wait for the next opening, or go on without sending */
+  outside: 'next' | 'skip'
+  /** YYYY-MM-DD: nobody comes in before / after */
+  activeFrom: string | null
+  activeTill: string | null
+  /** every time the Start fires, or only the first time ever */
+  repeat: 'every' | 'once'
+  /** Send steps reaching one person a day, across the workflow; null = no limit */
+  dailyLimit: number | null
+  /** one Send step reaches the same person at most once in this many hours (0 = no check) */
+  gapHours: number
+  stopIf: FlowStopRule[]
+}
+/** The editor's live hints for a Start: who its conditions let in now, the next runs of its schedule */
+export interface FlowPreview {
+  noun: string
+  count: number | null
+  conditionsError: string | null
+  nextRuns: string[]
+  scheduleError: string | null
+}
+
+/**
+ * One step. Every field is always there; the ones of its `type` are used: Start (trigger, events, schedule,
+ * conditions), Split (branches), Send (sms, whatsapp, email), Wait (delayMinutes), Wait for stage change
+ * (delayMinutes, fromStageEntry).
+ */
+export interface FlowNodeDoc {
+  _id: string
+  type: FlowNodeType
+  trigger: FlowStartTrigger | null
+  events: FlowEvent[]
+  /** Start on "Lead details updated": the lead fields it watches (none = any field) */
+  fields?: string[]
+  schedule: FlowSchedule | null
+  nextRunAt?: string | null
+  /** Start: who may come in at all */
+  conditions: FilterCondition[]
+  /** Split: its branches, in order */
+  branches?: FlowSplitBranch[]
+  /** Wait for stage change: the time limit (delayMinutes, 0 = none) counts from when the lead entered its stage */
+  fromStageEntry?: boolean
+  sms: { template: FlowTemplateRef | null; variables: string[] }
+  whatsapp: { template: FlowTemplateRef | null; variables: string[] }
+  email: { template: FlowTemplateRef | null }
+  notification: FlowNotification
+  delayMinutes: number
+  delayText?: string | null
+  /** Wait: then on to this time of day ('HH:MM'), delayMinutes being whole days */
+  atTime?: string | null
+  isActive: boolean
+  position: { x: number; y: number }
+  runCount: number
+  lastRunAt?: string | null
+  stats?: FlowNodeStats | null
+}
+
+/**
+ * The answer a link follows: out of a Split its branch ('b1' … 'b20') or 'else' (Otherwise), out of a Wait for stage
+ * change 'moved' (Changed) / 'still' (No change)
+ */
+export type FlowBranch = string
+
+export interface FlowSummary {
+  _id: string
+  name: string
+  description?: string | null
+  isActive: boolean
+  audience: FlowAudience
+  rules: FlowRules
+  nodeCount: number
+  runCount?: number
+  /** leads waiting in a Wait step right now */
+  waitingCount?: number
+  lastRunAt?: string | null
+  createdBy?: string | null
+  updatedBy?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface FlowDoc extends FlowSummary {
+  nodes: FlowNodeDoc[]
+  /** a link between two steps; out of a Split or a Wait for stage change it says which answer it follows */
+  edges: { _id: string; source: string; target: string; branch: FlowBranch | null }[]
+}
+
+/** A step as the canvas saves it: an existing one by `_id`, a new one by the `key` the links use */
+export interface FlowNodeBody {
+  _id?: string
+  key: string
+  type: FlowNodeType
+  trigger?: FlowStartTrigger
+  events?: FlowEvent[]
+  fields?: string[]
+  schedule?: FlowSchedule | null
+  conditions?: FilterCondition[]
+  branches?: FlowSplitBranch[]
+  fromStageEntry?: boolean
+  sms?: { template: string | null; variables: string[] }
+  whatsapp?: { template: string | null; variables: string[] }
+  email?: { template: string | null }
+  notification?: FlowNotification
+  delayMinutes?: number
+  atTime?: string | null
+  isActive: boolean
+  position: { x: number; y: number }
+}
+
+export interface FlowBody {
+  name?: string
+  description?: string | null
+  isActive?: boolean
+  audience?: FlowAudience
+  rules?: FlowRules
+  nodes?: FlowNodeBody[]
+  edges?: { source: string; target: string; branch?: FlowBranch | null }[]
+}
+
+export type FlowRunStatus = 'running' | 'waiting' | 'done' | 'stopped'
+
+/** One lead's way through a workflow: the steps it passed (with their answers), where it waits, what it was sent */
+export interface FlowRunDoc {
+  _id: string
+  event: string
+  eventLabel: string
+  /** who went through it: a student lead, a partner lead (its firm name) or a counsellor (leadNo = designation) */
+  lead: { _id: string | null; name: string; leadNo: string; kind: FlowAudience }
+  /** a counsellor's run from "a lead was assigned": that student lead */
+  aboutLead?: { _id: string; name: string; leadNo: string } | null
+  status: FlowRunStatus
+  stopReason?: string | null
+  /** while waiting: when it goes on */
+  dueAt?: string | null
+  node: { _id: string; type: FlowNodeType } | null
+  fromStage?: string | null
+  toStage?: string | null
+  actor?: string | null
+  skipped: Partial<Record<FlowChannel, string>>
+  /** a branch of a link that fanned out to several steps */
+  isBranch: boolean
+  steps: { node: string | null; type: FlowNodeType | null; result: string; note?: string | null; at: string }[]
+  messages: { _id: string; channel: FlowChannel | 'notification'; template?: string | null; status: string; error?: string | null; scheduledAt?: string | null; sentAt?: string | null }[]
   createdAt: string
 }

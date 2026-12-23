@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Bot, CalendarClock, MessageCircleReply, Send, Users, type LucideIcon } from 'lucide-react'
-import { StatusBadge } from '../../../components/ui/Badge'
+import { Badge, StatusBadge } from '../../../components/ui/Badge'
 import { formatDateTime } from '../../../lib/utils'
 import type { AuditLogEntry, MessageSource } from '../../../types/models'
 import { STATUS_COLUMNS } from '../messaging/deliveryStatus'
@@ -94,6 +94,48 @@ export function StatusCell({ entry }: { entry: AuditLogEntry }) {
       {when && <p className="text-slate-400">{when}</p>}
     </div>
   )
+}
+
+/** Email: did the lead click a link in it (a bulk send: how many of its leads did). "—" = not an email, or sent
+ * before link tracking started; "No link" = the email had no link to click. */
+export function ClickCell({ entry }: { entry: AuditLogEntry }) {
+  const live = entry.live
+  const none = (title: string) => (
+    <span className="text-xs text-slate-400" title={title}>
+      —
+    </span>
+  )
+  if (!live || live.channel !== 'email') return none('Link clicks are tracked for email only')
+  if (live.kind === 'campaign') {
+    const clicked = live.metrics.clicked
+    if (clicked === null || clicked === undefined) return none('Link clicks were not tracked for this send')
+    return (
+      <span className="text-xs" title="Leads who clicked a link in this email at least once">
+        <span className={clicked ? 'font-semibold text-indigo-700' : 'text-slate-500'}>{clicked}</span>
+        <span className="text-slate-500"> of {live.metrics.totalSent ?? 0} leads</span>
+      </span>
+    )
+  }
+  if (live.direction === 'in') return none('A reply from the lead')
+  if (live.clickedAt) {
+    const n = live.clickCount ?? 1
+    return (
+      <div className="space-y-0.5 text-xs">
+        <Badge tone="green" dot title={`First clicked ${formatDateTime(live.clickedAt)}`}>
+          Clicked{n > 1 ? ` ${n}×` : ''}
+        </Badge>
+        <p className="text-slate-400">{formatDateTime(live.clickedAt)}</p>
+      </div>
+    )
+  }
+  if (live.trackedLinks === 0)
+    return (
+      <span className="text-xs text-slate-400" title="This email had no link to click">
+        No link
+      </span>
+    )
+  if (live.trackedLinks) return <Badge tone="slate">Not clicked</Badge>
+  return none('Sent before link tracking started, or tracking was off')
 }
 
 export function ReasonCell({ entry }: { entry: AuditLogEntry }) {

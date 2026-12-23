@@ -198,7 +198,8 @@ export function MessageAuditDetail({ entry }: { entry: AuditLogEntry }) {
         <Fact label="Sent at">{when(message?.sentAt ?? snap.sentAt)}</Fact>
         <Fact label="Delivered at">
           {!inbound && snap.channel === 'email' && !(message?.deliveredAt ?? snap.deliveredAt) ? (
-            <span className="text-slate-400" title={naReason('email', 'delivered')}>N/A (not tracked)</span>
+            // email: accepted by the mail server = delivered (a bounce later moves it to Failed)
+            <span title={naReason('email', 'sent')}>{when(message?.sentAt ?? snap.sentAt)}</span>
           ) : (
             when(message?.deliveredAt ?? snap.deliveredAt)
           )}
@@ -275,7 +276,7 @@ export function CampaignAuditDetail({ entry }: { entry: AuditLogEntry }) {
       {report && (
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-9">
           {STATUS_COLUMNS.map((s) => {
-            const metrics = metricsOf({ metrics: campaign?.metrics, report })
+            const metrics = metricsOf({ metrics: campaign?.metrics, report, channel: snap.channel })
             return (
               <div key={s.key} className="rounded-lg border border-slate-200 p-2 text-center" title={s.title}>
                 <p className="text-base font-semibold">
@@ -472,7 +473,11 @@ function Recipients({ campaignId, channel, reasons }: { campaignId: string; chan
                   <td className="px-3 py-2 text-slate-500">{when(r.sentAt)}</td>
                   <td className="px-3 py-2 text-slate-500">
                     {deliveredNa && !r.deliveredAt ? (
-                      <span className="text-slate-400" title={naReason('email', 'delivered')}>N/A</span>
+                      ['sent', 'delivered'].includes(r.status) ? (
+                        <span title={naReason('email', 'sent')}>{when(r.sentAt)}</span>
+                      ) : (
+                        '—'
+                      )
                     ) : (
                       when(r.deliveredAt)
                     )}
