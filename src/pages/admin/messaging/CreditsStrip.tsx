@@ -17,6 +17,22 @@ import {
 
 const num = (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString('en-IN'))
 
+/** The email card counts the mailbox MAIL_FROM sends from now; the other mailboxes' sends are listed under it. */
+function otherMailboxes(email: CreditsOverview['email']): ReactNode[] {
+  const others = (email.byMailbox ?? []).filter((b) => !b.current && (b.last24h || b.today))
+  if (!others.length) return []
+  return [
+    <span key="all" className="text-slate-500">
+      All mailboxes today: {num(email.allToday)} · this month: {num(email.allMonth)}
+    </span>,
+    ...others.map((b) => (
+      <span key={b.mailbox ?? 'unknown'} className="block truncate text-xs text-slate-400" title={b.mailbox ?? undefined}>
+        {b.mailbox ?? 'Before the From was kept'}: {num(b.last24h)} in last 24 h · {num(b.today)} today
+      </span>
+    )),
+  ]
+}
+
 const QUALITY: Record<string, { label: string; tone: 'green' | 'amber' | 'red' }> = {
   GREEN: { label: 'High', tone: 'green' },
   YELLOW: { label: 'Medium', tone: 'amber' },
@@ -125,11 +141,12 @@ function Cards({ data }: { data: CreditsOverview }) {
         tone={email.status}
         badge={<StatusBadge status={email.status} low="Limit almost used" />}
         big={email.status === 'unavailable' ? 'N/A' : `${num(email.left)} of ${num(email.limit)} left today`}
-        sub={`Daily limit, rolling 24 hours · no monthly cap · ${email.perMinute} per minute`}
+        sub={`Daily limit of this mailbox, rolling 24 hours · no monthly cap · ${email.perMinute} per minute`}
         lines={[
+          `From: ${email.sender}`,
           `Sent in last 24 h: ${num(email.used24h)}`,
           `Sent today: ${num(email.sentToday)} · this month: ${num(email.sentMonth)}`,
-          `From: ${email.sender}`,
+          ...otherMailboxes(email),
         ]}
         note={email.status === 'unavailable' ? email.note : null}
       />
