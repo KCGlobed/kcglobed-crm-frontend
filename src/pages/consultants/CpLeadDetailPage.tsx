@@ -13,10 +13,12 @@ import {
   FilePlus2,
   FileText,
   Headset,
+  IdCard,
   Loader2,
   Lock,
   Mail,
   MessageCircle,
+  KeyRound,
   MessageSquare,
   MessageSquareText,
   Milestone,
@@ -39,6 +41,7 @@ import {
   useCpCreateFollowUpMutation,
   useCpDeleteDocumentMutation,
   useCpDeleteLeadMutation,
+  useCpSendCredentialsMutation,
   useCpDocumentsQuery,
   useCpHistoryQuery,
   useCpLeadFollowUpsQuery,
@@ -72,6 +75,7 @@ import { CpSendMessageModal, type CpChannel } from './CpSendMessageModal'
 import { CpWhatsAppChat } from './CpWhatsAppChat'
 import CpLeadFormDrawer from './CpLeadFormDrawer'
 import CpAssignModal from './CpAssignModal'
+import { PartnerProfileTab } from './CpPartnerProfile'
 
 // ---------------------------------------------------------------- small pieces
 
@@ -415,6 +419,8 @@ const TYPE_ICONS: Record<string, { icon: typeof Sparkles; className: string }> =
   communication: { icon: Send, className: 'bg-indigo-50 text-indigo-600' },
   edit: { icon: FilePen, className: 'bg-slate-100 text-slate-500' },
   handover: { icon: Headset, className: 'bg-violet-50 text-violet-600' },
+  credentials: { icon: KeyRound, className: 'bg-green-50 text-green-600' },
+  profile: { icon: IdCard, className: 'bg-violet-50 text-violet-600' },
   system: { icon: Sparkles, className: 'bg-slate-100 text-slate-500' },
 }
 
@@ -1258,9 +1264,9 @@ function HistoryTab({ leadId }: { leadId: string }) {
 
 // ---------------------------------------------------------------- page
 
-type ModalKind = 'call' | 'update' | 'edit' | 'assign' | 'delete' | 'followup' | 'note' | CpChannel
+type ModalKind = 'call' | 'update' | 'edit' | 'assign' | 'delete' | 'followup' | 'note' | 'credentials' | CpChannel
 
-/** A Channel Partners lead: header with the stage and actions, then Overview / Timeline / Follow-ups / Notes / Documents / History. */
+/** A Channel Partners lead: header with the stage and actions, then Overview / Partner Profile / Timeline / Follow-ups / Notes / Documents / History. */
 /** Support handover: what the caller's side of a handed-over lead is. */
 function HandoverBanner({ lead }: { lead: CpLeadDetail }) {
   const when = lead.handedOverAt ? formatDateTime(lead.handedOverAt) : ''
@@ -1304,6 +1310,7 @@ export default function CpLeadDetailPage() {
   const { data, isLoading, isError, error, refetch } = useCpLeadQuery(id, { skip: !id })
   const { data: metaRes } = useCpMetaQuery()
   const [deleteLead, { isLoading: deleting }] = useCpDeleteLeadMutation()
+  const [sendCredentials, { isLoading: sendingCredentials }] = useCpSendCredentialsMutation()
   const canViewFollowUps = can(user, 'consultants.follow_ups', 'view')
   const { data: followUpsRes } = useCpLeadFollowUpsQuery(id, { skip: !id || !canViewFollowUps })
   const lead = data?.data
@@ -1321,6 +1328,7 @@ export default function CpLeadDetailPage() {
 
   const tabs = [
     { key: 'overview', label: 'Overview' },
+    { key: 'profile', label: 'Partner Profile' },
     { key: 'timeline', label: 'Timeline' },
     ...(canViewFollowUps ? [{ key: 'followups', label: 'Follow-ups', count: openFollowUps }] : []),
     { key: 'notes', label: 'Notes' },
@@ -1364,6 +1372,17 @@ export default function CpLeadDetailPage() {
       await deleteLead(lead._id).unwrap()
       toast.success('Lead deleted')
       navigate(CP_LEADS_PATH)
+    } catch (err) {
+      toast.error(parseApiError(err).message)
+    }
+  }
+
+  const onSendCredentials = async () => {
+    if (!lead) return
+    try {
+      const res = await sendCredentials(lead._id).unwrap()
+      toast.success(res.message || 'Login credentials sent')
+      setModal(null)
     } catch (err) {
       toast.error(parseApiError(err).message)
     }
@@ -1458,6 +1477,29 @@ export default function CpLeadDetailPage() {
                       {lead.handedOverAt ? 'Change support person' : lead.owner ? 'Reassign' : 'Assign'}
                     </Button>
                   )}
+                  {/* GCC portal login: created by Update stage → Onboarding › Partner login created; then Resend
+                      (Onboarded: always) */}
+                  {canEdit && ['onboarding', 'onboarded'].includes(lead.stage.name.trim().toLowerCase()) && (() => {
+                    const ready = !!lead.credentialsSentAt || lead.stage.name.trim().toLowerCase() === 'onboarded'
+                    return (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!ready}
+                        onClick={() => setModal('credentials')}
+                        title={
+                          ready
+                            ? lead.credentialsSentAt
+                              ? `Login credentials first sent on ${formatDateTime(lead.credentialsSentAt)}`
+                              : undefined
+                            : 'The login is created when the stage is updated to Onboarding › Partner login created'
+                        }
+                        data-testid="cp-send-credentials"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" /> {ready ? 'Resend Credentials' : 'Send login credentials'}
+                      </Button>
+                    )
+                  })()}
                   {canEdit && (
                     <Button
                       variant="ghost"
@@ -1576,6 +1618,8 @@ export default function CpLeadDetailPage() {
       <div className="mt-4">
         {isLoading || !lead ? (
           <Skeleton className="h-48 w-full" />
+        ) : tab === 'profile' ? (
+          <PartnerProfileTab leadId={lead._id} canEdit={canEdit} />
         ) : tab === 'timeline' ? (
           <TimelineTab leadId={lead._id} showPhase={lead.handoverView === 'both'} />
         ) : tab === 'followups' ? (
@@ -1614,6 +1658,15 @@ export default function CpLeadDetailPage() {
         <CpSendMessageModal lead={lead} channel={modal} onClose={close} />
       )}
 
+      <ConfirmDialog
+        open={modal === 'credentials'}
+        onClose={close}
+        onConfirm={onSendCredentials}
+        title="Resend Credentials"
+        message={`Send the GCC portal login details of ${lead?.name ?? 'this partner'} (${lead?.leadNo ?? ''}) again to ${lead?.email || 'the partner'}?`}
+        confirmLabel="Resend"
+        loading={sendingCredentials}
+      />
       <ConfirmDialog
         open={modal === 'delete'}
         onClose={close}

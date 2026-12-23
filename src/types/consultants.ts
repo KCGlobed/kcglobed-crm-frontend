@@ -180,6 +180,8 @@ export interface CpCall {
 
 export interface CpLeadDetail extends CpLead {
   recentCalls: CpCall[]
+  /** GCC portal login first sent (Onboarding › Partner login created / the button); null = not yet */
+  credentialsSentAt?: string | null
   callCount: number
   /** the same mobile / email is on a student lead: flagged, never merged */
   studentDuplicate: { leadNo: string } | null
@@ -276,6 +278,53 @@ export interface CpDocument {
   uploadedAt: string
   deletedAt?: string
   deletedBy?: string
+}
+
+/** Partner Profile tab (the Admission Consultant & Teacher registration form); every value optional */
+export interface CpProfileValues {
+  firstName: string | null
+  lastName: string | null
+  mobile: string | null
+  email: string | null
+  altEmail: string | null
+  address: string | null
+  landmark: string | null
+  city: string | null
+  state: string | null
+  pinCode: string | null
+  country: string | null
+  orgType: CpOrgType | null
+  legalName: string | null
+  tradeName: string | null
+  officialEmail: string | null
+  website: string | null
+  officePhone: string | null
+  gstNumber: string | null
+  /** Company and Partnership only */
+  panNumber: string | null
+  tanNumber: string | null
+  /** Company only */
+  cinNumber: string | null
+  regAddress: string | null
+  regLandmark: string | null
+  regCity: string | null
+  regState: string | null
+  regPinCode: string | null
+  regCountry: string | null
+}
+
+export type CpOrgType = 'company' | 'partnership' | 'sole_proprietor'
+
+export interface CpProfile {
+  /** false: never saved; the values are the lead's own details pre-filled */
+  saved: boolean
+  values: CpProfileValues
+  /** how many of the required authorised-person fields are filled, out of `required` */
+  complete: number
+  required: number
+  updatedAt: string | null
+  updatedBy: { _id: string; name: string } | null
+  orgTypes: { value: CpOrgType; label: string }[]
 }
 
 export interface CpDocuments {
