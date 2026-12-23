@@ -310,13 +310,18 @@ function forAudience(d: StepData, audience: FlowAudience): StepData {
   return d;
 }
 
-/** The top bar's "Add step": a step of any kind, Start included, not linked to anything yet */
+/**
+ * The top bar's "Add step": a step of any kind, not linked to anything yet. A Start is offered last, and only
+ * while the workflow has none: picked by mistake, a second Start sits unlinked and blocks switching on.
+ */
 function AddStepMenu({
   onPick,
   audience,
+  hasStart,
 }: {
   onPick: (kind: FlowNodeType) => void;
   audience: FlowAudience;
+  hasStart: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -344,7 +349,10 @@ function AddStepMenu({
           role="menu"
           className="absolute right-0 top-full z-30 mt-1.5 w-64 rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
         >
-          {(["start", ...addableFor(audience)] as FlowNodeType[]).map((kind) => {
+          {(hasStart
+            ? addableFor(audience)
+            : ([...addableFor(audience), "start"] as FlowNodeType[])
+          ).map((kind) => {
             const look = KIND_LOOK[kind];
             const Icon = look.icon;
             return (
@@ -1096,7 +1104,11 @@ function Editor({ flow }: { flow: FlowDoc }) {
             </Button>
             {editable && (
               <>
-                <AddStepMenu onPick={addStep} audience={audience} />
+                <AddStepMenu
+                  onPick={addStep}
+                  audience={audience}
+                  hasStart={nodes.some((n) => n.data.kind === "start")}
+                />
                 <Button
                   size="sm"
                   onClick={() => save()}
