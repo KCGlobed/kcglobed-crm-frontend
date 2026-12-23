@@ -160,9 +160,10 @@ function AddButton({
     return () => document.removeEventListener("pointerdown", close, true);
   }, [open, onOpen]);
   const before = linksIn(side);
-  // a Start only ever comes first: it can be added before a step, never after one
+  // a Start only ever comes first: it can be added before a step, never after one (listed last, so it is not
+  // picked by mistake)
   const kinds: FlowNodeType[] = before
-    ? ["start", ...addableFor(audience)]
+    ? [...addableFor(audience), "start"]
     : addableFor(audience);
   const item =
     "flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-brand-50 hover:text-brand-700";
