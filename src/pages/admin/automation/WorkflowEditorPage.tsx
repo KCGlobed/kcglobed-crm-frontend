@@ -69,7 +69,6 @@ import type {
 } from "../../../types/models";
 import { LeadFilterPanel } from "../../leads/LeadFilterPanel";
 import { joinDelay, splitDelay } from "../messaging/automationTime";
-import { describeCondition } from "../messaging/automationText";
 import {
   LinkEdge,
   RunsList,
@@ -79,7 +78,8 @@ import {
 } from "./workflowParts";
 import { RulesPanel } from "./workflowSchedule";
 import {
-  ADDABLE,
+  addableFor,
+  answerOf,
   AUDIENCE_EVENTS,
   AUDIENCE_LOOK,
   blankData,
@@ -90,6 +90,7 @@ import {
   linkBranch,
   linksIn,
   nextBranch,
+  outputsOf,
   PANEL_DEFAULT,
   PANEL_WIDTH_KEY,
   placeBeside,
@@ -97,6 +98,7 @@ import {
   startSummary,
   rulesOf,
   rulesSummary,
+  waitChangeLabel,
   waitLabel,
   WorkflowContext,
   type Side,
@@ -116,11 +118,15 @@ const BACK = "/app/admin/automation?view=workflows";
 const toStep = (n: FlowNodeDoc): StepNode => {
   const blank = blankData(n.type);
   const { amount, unit } =
-    n.type !== "wait"
-      ? { amount: blank.amount, unit: blank.unit }
-      : n.atTime // "N days, then at HH:MM": the delay is whole days
-        ? { amount: Math.round(n.delayMinutes / 1440), unit: 1440 }
-        : splitDelay(n.delayMinutes);
+    n.type === "wait_change"
+      ? n.delayMinutes // its time limit; 0 = none
+        ? splitDelay(n.delayMinutes)
+        : { amount: 0, unit: blank.unit }
+      : n.type !== "wait"
+        ? { amount: blank.amount, unit: blank.unit }
+        : n.atTime // "N days, then at HH:MM": the delay is whole days
+          ? { amount: Math.round(n.delayMinutes / 1440), unit: 1440 }
+          : splitDelay(n.delayMinutes);
   return {
     id: n._id,
     type: "step",
@@ -134,8 +140,14 @@ const toStep = (n: FlowNodeDoc): StepNode => {
       schedule: n.schedule ?? blank.schedule,
       nextRunAt: n.nextRunAt ?? null,
       conditions: n.conditions ?? [],
-      sameStage: !!n.sameStage,
-      noWork: !!n.noWork,
+      branches: (n.branches ?? []).map((b) => ({
+        key: b.key,
+        conditions: b.conditions ?? [],
+        changed: b.changed ?? [],
+        sameStage: !!b.sameStage,
+        noWork: !!b.noWork,
+      })),
+      fromStageEntry: !!n.fromStageEntry,
       sms: {
         template: n.sms.template?._id ?? "",
         variables: n.sms.variables ?? [],
@@ -180,17 +192,23 @@ const newLink = (
   data: { branch },
   ...EDGE_DEFAULTS,
 });
-/** The answer a new link out of `source` gets: Yes / No out of an If / Else, none out of any other step */
+/**
+ * The answer a new link out of `source` gets: the first of its step's answers with no link yet (Split: its branches
+ * then Otherwise; Wait for stage change: Changed then No change), none out of other steps
+ */
 const branchFor = (
-  sourceKind: FlowNodeType | undefined,
+  sourceData: StepData | undefined,
   source: string,
   edges: Edge[],
-): FlowBranch | null =>
-  sourceKind === "condition"
+): FlowBranch | null => {
+  const answers = sourceData ? outputsOf(sourceData).map((o) => o.key) : [];
+  return answers.length
     ? nextBranch(
         edges.filter((e) => e.source === source).map((e) => linkBranch(e.data)),
+        answers,
       )
     : null;
+};
 
 /** A new step of `kind` at `position`, selected so its side panel opens */
 const blankStep = (
@@ -225,17 +243,19 @@ function toBody(n: StepNode, audience: FlowAudience): FlowNodeBody {
       schedule: d.trigger === "schedule" ? d.schedule : null,
       conditions: d.conditions,
     };
-  if (d.kind === "condition")
-    return {
-      ...base,
-      conditions: d.conditions,
-      sameStage: d.sameStage,
-      noWork: d.noWork,
-    };
   if (d.kind === "wait")
     return d.atTime
       ? { ...base, delayMinutes: joinDelay(d.amount, 1440), atTime: d.atTime }
       : { ...base, delayMinutes: joinDelay(d.amount, d.unit) };
+  if (d.kind === "split") return { ...base, branches: d.branches };
+  if (d.kind === "wait_change") {
+    const limit = joinDelay(d.amount, d.unit);
+    return {
+      ...base,
+      delayMinutes: limit,
+      fromStageEntry: limit > 0 && d.fromStageEntry,
+    };
+  }
   return {
     ...base,
     sms: { template: d.sms.template || null, variables: d.sms.variables },
@@ -267,8 +287,18 @@ function forAudience(d: StepData, audience: FlowAudience): StepData {
         ? d.events
         : blank.events,
     };
-  if (d.kind === "condition")
-    return { ...d, conditions: [], sameStage: false, noWork: false };
+  if (d.kind === "split")
+    return {
+      ...d,
+      branches: d.branches.map((b) => ({
+        ...b,
+        conditions: [],
+        changed: [],
+        // the checks since the last message: only where there is a stage (student and partner leads)
+        sameStage: audience !== "counsellors" && !!b.sameStage,
+        noWork: audience !== "counsellors" && !!b.noWork,
+      })),
+    };
   if (d.kind === "send")
     return {
       ...d,
@@ -281,7 +311,13 @@ function forAudience(d: StepData, audience: FlowAudience): StepData {
 }
 
 /** The top bar's "Add step": a step of any kind, Start included, not linked to anything yet */
-function AddStepMenu({ onPick }: { onPick: (kind: FlowNodeType) => void }) {
+function AddStepMenu({
+  onPick,
+  audience,
+}: {
+  onPick: (kind: FlowNodeType) => void;
+  audience: FlowAudience;
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -308,7 +344,7 @@ function AddStepMenu({ onPick }: { onPick: (kind: FlowNodeType) => void }) {
           role="menu"
           className="absolute right-0 top-full z-30 mt-1.5 w-64 rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
         >
-          {(["start", ...ADDABLE] as FlowNodeType[]).map((kind) => {
+          {(["start", ...addableFor(audience)] as FlowNodeType[]).map((kind) => {
             const look = KIND_LOOK[kind];
             const Icon = look.icon;
             return (
@@ -362,10 +398,10 @@ export default function WorkflowEditorPage() {
 }
 
 /**
- * The canvas: a Start (which leads come in, and when), then If / Else, Send and Wait steps linked in any shape.
- * Drag a card to move it, drag from one of its dots to another card's dot, or use a + on its side, to link them;
- * a link out of an If / Else is its Yes or its No. Select a link or card and press Delete to remove it. Nothing is
- * stored until Save.
+ * The canvas: a Start (which leads come in, and when), then Split, Send, Wait and Wait for stage change steps linked
+ * in any shape. Drag a card to move it, drag from one of its dots to another card's dot, or use a + on its side, to
+ * link them; a link out of a Split is one of its branches or Otherwise. Select a link or card and press Delete to
+ * remove it. Nothing is stored until Save.
  */
 function Editor({ flow }: { flow: FlowDoc }) {
   const navigate = useNavigate();
@@ -412,7 +448,10 @@ function Editor({ flow }: { flow: FlowDoc }) {
   const [errors, setErrors] = useState<Record<string, Record<string, string>>>(
     {},
   );
-  const [filtering, setFiltering] = useState(false);
+  // the conditions being edited: the selected step's, or one branch's of a Split
+  const [filtering, setFiltering] = useState<{ branch?: string } | null>(
+    null,
+  );
   // the workflow's Rules (window, dates, limits, stop if), edited in the side panel
   const [rules, setRules] = useState(() => rulesOf(flow.rules));
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -477,11 +516,12 @@ function Editor({ flow }: { flow: FlowDoc }) {
       ]);
       // the link leaves `from` from the + that was clicked (the left + links the new step into `from`)
       const link = plusLink(origin, side, { id: key, position });
-      const sourceKind = link.source === key ? kind : origin.data.kind;
+      const sourceData =
+        link.source === key ? blankData(kind, audience) : origin.data;
       setEdges((es) =>
         origin.data.kind === "start" && linksIn(side)
           ? es
-          : [...es, newLink(link, branchFor(sourceKind, link.source, es))],
+          : [...es, newLink(link, branchFor(sourceData, link.source, es))],
       );
       setSelected(key);
       setDirty(true);
@@ -497,16 +537,11 @@ function Editor({ flow }: { flow: FlowDoc }) {
     setEdges((es) => es.filter((e) => e.id !== edgeId));
     setDirty(true);
   }, []);
-  // Yes ⇄ No on a link out of an If / Else
-  const onFlipBranch = useCallback((edgeId: string) => {
+  // the answer a link follows, picked on its label: Yes ⇄ No, Changed ⇄ No change, a Split's branch
+  const onSetBranch = useCallback((edgeId: string, branch: FlowBranch) => {
     setEdges((es) =>
       es.map((e) =>
-        e.id === edgeId
-          ? {
-              ...e,
-              data: { branch: linkBranch(e.data) === "yes" ? "no" : "yes" },
-            }
-          : e,
+        e.id === edgeId ? { ...e, data: { ...e.data, branch } } : e,
       ),
     );
     setDirty(true);
@@ -597,10 +632,10 @@ function Editor({ flow }: { flow: FlowDoc }) {
       toast.info(problem);
       return;
     }
-    const sourceKind = nodes.find((n) => n.id === link.source)?.data.kind;
+    const sourceData = nodes.find((n) => n.id === link.source)?.data;
     setEdges((es) => [
       ...es,
-      newLink(link, branchFor(sourceKind, link.source, es)),
+      newLink(link, branchFor(sourceData, link.source, es)),
     ]);
     setDirty(true);
   };
@@ -664,7 +699,7 @@ function Editor({ flow }: { flow: FlowDoc }) {
       onAddStep,
       onStartLink,
       onRemoveLink,
-      onFlipBranch,
+      onSetBranch,
       onDeleteStep,
     };
   }, [
@@ -680,7 +715,7 @@ function Editor({ flow }: { flow: FlowDoc }) {
     onAddStep,
     onStartLink,
     onRemoveLink,
-    onFlipBranch,
+    onSetBranch,
     onDeleteStep,
   ]);
 
@@ -711,24 +746,29 @@ function Editor({ flow }: { flow: FlowDoc }) {
       if (c.source !== c.target) toast.info(problem);
       return;
     }
-    const sourceKind = nodes.find((n) => n.id === c.source)?.data.kind;
+    const sourceData = nodes.find((n) => n.id === c.source)?.data;
     setEdges((es) =>
-      addEdge(newLink(c, branchFor(sourceKind, c.source, es)), es),
+      addEdge(newLink(c, branchFor(sourceData, c.source, es)), es),
     );
     setDirty(true);
   };
 
   // links that don't say which sides they join (saved ones: the server keeps only the two steps) are drawn
   // between the sides of the two cards that face each other, and follow the cards as they are dragged
+  // each link also carries its step's answers, so its label can name the one it follows and offer the others
   const shownEdges = useMemo(() => {
     const at = new Map(nodes.map((n) => [n.id, n]));
     return edges.map((e) => {
-      if (e.sourceHandle && e.targetHandle) return e;
       const source = at.get(e.source);
       const target = at.get(e.target);
-      return source && target
-        ? { ...e, ...facingHandles(source.position, target.position) }
+      const outputs = source ? outputsOf(source.data) : [];
+      const shown = outputs.length
+        ? { ...e, data: { ...e.data, outputs } }
         : e;
+      if (e.sourceHandle && e.targetHandle) return shown;
+      return source && target
+        ? { ...shown, ...facingHandles(source.position, target.position) }
+        : shown;
     });
   }, [nodes, edges]);
 
@@ -738,6 +778,19 @@ function Editor({ flow }: { flow: FlowDoc }) {
         n.id === key ? { ...n, data: { ...n.data, ...patch } } : n,
       ),
     );
+    // a Split branch removed: its link goes with it
+    if (patch.branches) {
+      const kept = new Set<string>([
+        ...patch.branches.map((b) => b.key),
+        "else",
+      ]);
+      setEdges((es) =>
+        es.filter((e) => {
+          const branch = linkBranch(e.data);
+          return e.source !== key || branch === null || kept.has(branch);
+        }),
+      );
+    }
     setErrors((e) => (e[key] ? { ...e, [key]: {} } : e));
     touch();
   };
@@ -911,17 +964,16 @@ function Editor({ flow }: { flow: FlowDoc }) {
     setSelected(null);
   };
   const current = many ? undefined : nodes.find((n) => n.id === selected);
-  /** A step in a line: "Send: DAY 1 - 24 HOURS A", "Wait: 1 day", "If / Else: Gender is Male" */
+  /** A step in a line: "Send: DAY 1 - 24 HOURS A", "Wait: 1 day", "Split: 3 branches + Otherwise" */
   const stepName = (key: string) => {
     const d = nodes.find((x) => x.id === key)?.data;
     if (!d) return "A step";
     const label = KIND_LOOK[d.kind].label;
     if (d.kind === "start") return `${label}: ${startSummary(d, audience)}`;
     if (d.kind === "wait") return `${label}: ${waitLabel(d)}`;
-    if (d.kind === "condition")
-      return d.conditions[0]
-        ? `${label}: ${describeCondition(d.conditions[0], fields)}${d.conditions.length > 1 ? " …" : ""}`
-        : label;
+    if (d.kind === "wait_change") return `${label}: ${waitChangeLabel(d)}`;
+    if (d.kind === "split")
+      return `${label}: ${d.branches.length} branch${d.branches.length === 1 ? "" : "es"} + Otherwise`;
     const names = [
       audience === "counsellors" && d.notification.title
         ? d.notification.title
@@ -934,12 +986,29 @@ function Editor({ flow }: { flow: FlowDoc }) {
     ].filter(Boolean);
     return names.length ? `${label}: ${names.join(", ")}` : label;
   };
-  const linkItem = (e: Edge, other: string): LinkItem => ({
-    edgeId: e.id,
-    id: other,
-    label: stepName(other),
-    branch: linkBranch(e.data),
-  });
+  const linkItem = (e: Edge, other: string): LinkItem => {
+    const branch = linkBranch(e.data);
+    const source = nodes.find((n) => n.id === e.source)?.data;
+    const outputs = source ? outputsOf(source) : [];
+    return {
+      edgeId: e.id,
+      id: other,
+      label: stepName(other),
+      branch,
+      answer: branch && outputs.length ? answerOf(branch, outputs) : null,
+    };
+  };
+  // a Split branch may ask which field a "details updated" change touched: only when a Start listens to it
+  const watchesUpdates = nodes.some(
+    (n) =>
+      n.data.kind === "start" &&
+      n.data.trigger === "event" &&
+      n.data.events.includes("lead_updated"),
+  );
+  const editingBranch =
+    filtering?.branch && current
+      ? current.data.branches.findIndex((b) => b.key === filtering.branch)
+      : -1;
   const incoming = current
     ? edges
         .filter((e) => e.target === current.id)
@@ -1027,7 +1096,7 @@ function Editor({ flow }: { flow: FlowDoc }) {
             </Button>
             {editable && (
               <>
-                <AddStepMenu onPick={addStep} />
+                <AddStepMenu onPick={addStep} audience={audience} />
                 <Button
                   size="sm"
                   onClick={() => save()}
@@ -1144,8 +1213,8 @@ function Editor({ flow }: { flow: FlowDoc }) {
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
                     A Start decides which leads come in and when: a new lead, a
-                    stage change, a schedule, or Run now. Then add If / Else,
-                    Send and Wait steps from its +.
+                    stage change, a schedule, or Run now. Then add Split, Send,
+                    Wait and Wait for stage change steps from its +.
                   </p>
                   {editable && (
                     <Button
@@ -1270,7 +1339,9 @@ function Editor({ flow }: { flow: FlowDoc }) {
                 onUnlink={onRemoveLink}
                 onOpenStep={openStep}
                 onClose={() => setSelected(null)}
-                onEditConditions={() => setFiltering(true)}
+                onEditConditions={() => setFiltering({})}
+                onEditBranch={(branch) => setFiltering({ branch })}
+                watchesUpdates={watchesUpdates}
                 flowId={flow._id}
                 audience={audience}
                 onAudience={changeAudience}
@@ -1310,13 +1381,25 @@ function Editor({ flow }: { flow: FlowDoc }) {
                       <p>
                         For <b>{AUDIENCE_LOOK[audience].label}</b> (change it on
                         the Start). <b>Start</b> picks when they come in.{" "}
-                        <b>If / Else</b> sends each down its Yes or No link on
-                        any condition of their list. <b>Send</b> messages them,{" "}
-                        <b>Wait</b> pauses.
+                        <b>Split</b> sends each down the first branch it
+                        matches on any condition of their list (a branch per
+                        stage, sub-stage …), else down Otherwise: one branch +
+                        Otherwise is an if / else. <b>Send</b> messages them,{" "}
+                        <b>Wait</b> pauses
+                        {audience !== "counsellors" ? (
+                          <>
+                            , <b>Wait for stage change</b> holds them until
+                            their stage changes or time is up
+                          </>
+                        ) : null}
+                        .
                       </p>
                       <p>
-                        Each is in a workflow once at a time: coming in again
-                        restarts it. A Send step reaches each at most once in{" "}
+                        Coming in again at the same Start restarts its way
+                        {audience !== "counsellors"
+                          ? `; a ${AUDIENCE_LOOK[audience].noun} waiting for a stage change moves on there instead`
+                          : ""}
+                        . A Send step reaches each at most once in{" "}
                         {rules.gapHours
                           ? `${rules.gapHours} hours`
                           : "any time (no gap set)"}
@@ -1395,14 +1478,31 @@ function Editor({ flow }: { flow: FlowDoc }) {
             : "Delete step"
         }
       />
-      {filtering && current && (
+      {filtering && current && !filtering.branch && (
         <LeadFilterPanel
           open
-          title={`If the ${AUDIENCE_LOOK[audience].noun}…`}
-          onClose={() => setFiltering(false)}
+          title={`Who comes in: the ${AUDIENCE_LOOK[audience].noun}…`}
+          onClose={() => setFiltering(null)}
           fields={fields}
           value={current.data.conditions}
           onApply={(next) => patchNode(current.id, { conditions: next })}
+        />
+      )}
+      {/* a Split branch's conditions */}
+      {filtering && current && editingBranch >= 0 && (
+        <LeadFilterPanel
+          open
+          title={`Branch ${editingBranch + 1}: the ${AUDIENCE_LOOK[audience].noun}…`}
+          onClose={() => setFiltering(null)}
+          fields={fields}
+          value={current.data.branches[editingBranch].conditions}
+          onApply={(next) =>
+            patchNode(current.id, {
+              branches: current.data.branches.map((b, j) =>
+                j === editingBranch ? { ...b, conditions: next } : b,
+              ),
+            })
+          }
         />
       )}
     </WorkflowContext.Provider>

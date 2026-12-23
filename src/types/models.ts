@@ -2565,21 +2565,40 @@ export interface FlowTemplateRef {
   variableCount: number
 }
 
-/** What a step has done: leads that passed it, its Yes / No answers, leads waiting in it, and its messages by status */
+/** What a step has done: leads that passed it, leads waiting in it, and its messages by status */
 export interface FlowNodeStats {
   runs: number
-  yes: number
-  no: number
   waiting: number
   sent: number
   delivered: number
   scheduled: number
   failed: number
   cancelled: number
+  /** a Split: how many went down each branch ('b1' …, 'else'); a Wait for stage change: 'moved' / 'still' */
+  branches?: Record<string, number>
 }
 
-/** The blocks of a workflow: where leads come in, a yes / no question, the messages, a pause */
-export type FlowNodeType = 'start' | 'condition' | 'send' | 'wait'
+/**
+ * The blocks of a workflow: where leads come in, the messages, a pause, a many-way question (Split: the first branch
+ * the lead matches, else Otherwise; one branch is a yes / no question) and a pause until the stage changes (or time
+ * is up). The If / Else there was before Split is now a Split with one branch.
+ */
+export type FlowNodeType = 'start' | 'send' | 'wait' | 'split' | 'wait_change'
+/**
+ * One branch of a Split: conditions (all must match), "the update changed one of these fields" (student leads) and
+ * checks since the last message (student and partner leads)
+ */
+export interface FlowSplitBranch {
+  /** b1 … b20: the links out of the Split name it */
+  key: string
+  conditions: FilterCondition[]
+  /** lead field keys ("city", "customFields.x"): a "Lead details updated" that changed one of them */
+  changed: string[]
+  /** the stage didn't change since the lead's last message in this workflow (or since it came in) */
+  sameStage?: boolean
+  /** nobody worked on the lead since its last message in this workflow (or since it came in) */
+  noWork?: boolean
+}
 /** How a Start step brings leads in: on a lead event, on a schedule (every live lead), or by "Run now" */
 export type FlowStartTrigger = 'event' | 'schedule' | 'manual'
 export type FlowEvent = 'stage_changed' | 'lead_created' | 're_enquired' | 'lead_assigned' | 'lead_updated' | 'partner_created' | 'partner_stage_changed'
@@ -2633,8 +2652,9 @@ export interface FlowPreview {
 }
 
 /**
- * One step. Every field is always there; the ones of its `type` are used: Start (trigger, events, schedule),
- * If / Else (conditions, sameStage, noWork), Send (sms, whatsapp, email), Wait (delayMinutes).
+ * One step. Every field is always there; the ones of its `type` are used: Start (trigger, events, schedule,
+ * conditions), Split (branches), Send (sms, whatsapp, email), Wait (delayMinutes), Wait for stage change
+ * (delayMinutes, fromStageEntry).
  */
 export interface FlowNodeDoc {
   _id: string
@@ -2645,11 +2665,12 @@ export interface FlowNodeDoc {
   fields?: string[]
   schedule: FlowSchedule | null
   nextRunAt?: string | null
+  /** Start: who may come in at all */
   conditions: FilterCondition[]
-  /** If / Else: the lead's stage didn't change since its last message (or since it came in) */
-  sameStage: boolean
-  /** If / Else: nobody worked on the lead since its last message (or since it came in) */
-  noWork: boolean
+  /** Split: its branches, in order */
+  branches?: FlowSplitBranch[]
+  /** Wait for stage change: the time limit (delayMinutes, 0 = none) counts from when the lead entered its stage */
+  fromStageEntry?: boolean
   sms: { template: FlowTemplateRef | null; variables: string[] }
   whatsapp: { template: FlowTemplateRef | null; variables: string[] }
   email: { template: FlowTemplateRef | null }
@@ -2665,7 +2686,11 @@ export interface FlowNodeDoc {
   stats?: FlowNodeStats | null
 }
 
-export type FlowBranch = 'yes' | 'no'
+/**
+ * The answer a link follows: out of a Split its branch ('b1' … 'b20') or 'else' (Otherwise), out of a Wait for stage
+ * change 'moved' (Changed) / 'still' (No change)
+ */
+export type FlowBranch = string
 
 export interface FlowSummary {
   _id: string
@@ -2687,7 +2712,7 @@ export interface FlowSummary {
 
 export interface FlowDoc extends FlowSummary {
   nodes: FlowNodeDoc[]
-  /** a link between two steps; out of an If / Else it says which answer it follows */
+  /** a link between two steps; out of a Split or a Wait for stage change it says which answer it follows */
   edges: { _id: string; source: string; target: string; branch: FlowBranch | null }[]
 }
 
@@ -2701,8 +2726,8 @@ export interface FlowNodeBody {
   fields?: string[]
   schedule?: FlowSchedule | null
   conditions?: FilterCondition[]
-  sameStage?: boolean
-  noWork?: boolean
+  branches?: FlowSplitBranch[]
+  fromStageEntry?: boolean
   sms?: { template: string | null; variables: string[] }
   whatsapp?: { template: string | null; variables: string[] }
   email?: { template: string | null }

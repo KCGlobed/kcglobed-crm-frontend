@@ -187,7 +187,7 @@ export const messagingApi = api.injectEndpoints({
       query: (id) => ({ url: `/messaging/automations/${id}`, method: 'DELETE' }),
       invalidatesTags: (_r, error) => (error ? [] : ['Automations', 'Campaigns']),
     }),
-    /** Communication → Automation → Workflows: automations built from Start, If / Else, Send and Wait steps. */
+    /** Communication → Automation → Workflows: automations built from Start, Split, Send, Wait and Wait for stage change steps. */
     listFlows: build.query<ApiResponse<FlowSummary[]>, void>({
       query: () => '/messaging/flows',
       providesTags: ['Flows'],
@@ -214,7 +214,7 @@ export const messagingApi = api.injectEndpoints({
       query: (id) => ({ url: `/messaging/flows/${id}/run`, method: 'POST' }),
       invalidatesTags: (_r, error, id) => (error ? [] : [{ type: 'Flows', id }]),
     }),
-    /** A counsellor workflow's If / Else fields and the values its templates can be filled with. */
+    /** A counsellor workflow's condition fields and the values its templates can be filled with. */
     flowOptions: build.query<
       ApiResponse<{
         staffFields: FilterField[]
