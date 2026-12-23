@@ -327,6 +327,33 @@ export interface CpProfile {
   orgTypes: { value: CpOrgType; label: string }[]
 }
 
+/** Pricing Structure: the payout per admission by programme, and its terms (the partner's own, or the default) */
+export interface CpPricingProgramme {
+  programme: string
+  qualification: string | null
+  amount: number
+}
+
+export interface CpPricingValues {
+  programmes: CpPricingProgramme[]
+  applicableTo: string | null
+  /** YYYY-MM-DD */
+  effectiveFrom: string | null
+  definedBy: string | null
+  payoutBasis: string | null
+  payoutDue: string | null
+  taxes: string | null
+}
+
+export interface CpPricing extends CpPricingValues {
+  currency: 'INR'
+  /** true: this partner's own pricing; false: the default */
+  custom: boolean
+  canEdit: boolean
+  updatedAt: string | null
+  updatedBy: { _id: string; name: string } | null
+}
+
 export interface CpDocuments {
   documents: CpDocument[]
   types: { type: string; label: string }[]

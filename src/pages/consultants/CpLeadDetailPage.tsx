@@ -14,6 +14,7 @@ import {
   FileText,
   Headset,
   IdCard,
+  IndianRupee,
   Loader2,
   Lock,
   Mail,
@@ -76,6 +77,7 @@ import { CpWhatsAppChat } from './CpWhatsAppChat'
 import CpLeadFormDrawer from './CpLeadFormDrawer'
 import CpAssignModal from './CpAssignModal'
 import { PartnerProfileTab } from './CpPartnerProfile'
+import { PricingTab } from './CpPricing'
 
 // ---------------------------------------------------------------- small pieces
 
@@ -421,6 +423,7 @@ const TYPE_ICONS: Record<string, { icon: typeof Sparkles; className: string }> =
   handover: { icon: Headset, className: 'bg-violet-50 text-violet-600' },
   credentials: { icon: KeyRound, className: 'bg-green-50 text-green-600' },
   profile: { icon: IdCard, className: 'bg-violet-50 text-violet-600' },
+  pricing: { icon: IndianRupee, className: 'bg-fuchsia-50 text-fuchsia-600' },
   system: { icon: Sparkles, className: 'bg-slate-100 text-slate-500' },
 }
 
@@ -1329,6 +1332,7 @@ export default function CpLeadDetailPage() {
   const tabs = [
     { key: 'overview', label: 'Overview' },
     { key: 'profile', label: 'Partner Profile' },
+    { key: 'pricing', label: 'Pricing Structure' },
     { key: 'timeline', label: 'Timeline' },
     ...(canViewFollowUps ? [{ key: 'followups', label: 'Follow-ups', count: openFollowUps }] : []),
     { key: 'notes', label: 'Notes' },
@@ -1620,6 +1624,8 @@ export default function CpLeadDetailPage() {
           <Skeleton className="h-48 w-full" />
         ) : tab === 'profile' ? (
           <PartnerProfileTab leadId={lead._id} canEdit={canEdit} />
+        ) : tab === 'pricing' ? (
+          <PricingTab leadId={lead._id} />
         ) : tab === 'timeline' ? (
           <TimelineTab leadId={lead._id} showPhase={lead.handoverView === 'both'} />
         ) : tab === 'followups' ? (

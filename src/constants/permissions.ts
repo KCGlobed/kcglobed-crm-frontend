@@ -41,6 +41,7 @@ export const MODULES: { key: ModuleKey; label: string; slice1: boolean; children
       { key: 'consultants.targets', label: 'Target Manager' },
       { key: 'consultants.reports', label: 'Reports' },
       { key: 'consultants.communication', label: 'Communication' },
+      { key: 'consultants.pricing', label: 'Pricing Structure' },
     ],
   },
 ]
