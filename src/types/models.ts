@@ -646,6 +646,8 @@ export interface MessageAuditSnapshot {
   sentBy?: string
   provider?: string
   providerMessageId?: string
+  /** email: the mailbox (From) it went out from; missing on emails sent before it was kept */
+  fromAddress?: string | null
   sentAt?: string
   deliveredAt?: string
   createdAt?: string
@@ -711,6 +713,8 @@ export interface CampaignRecipient {
   body: string
   provider?: string
   providerMessageId?: string
+  /** email: the mailbox (From) it went out from; missing on emails sent before it was kept */
+  fromAddress?: string | null
   sentAt?: string
   deliveredAt?: string
   /** WhatsApp: when the lead read it (blue ticks) */
@@ -1640,6 +1644,8 @@ export interface LeadMessage {
   provider?: string
   /** the gateway's id for the message (e.g. BhashSMS "S.45657"), for delivery reports */
   providerMessageId?: string
+  /** email: the mailbox (From) it went out from; missing on emails sent before it was kept */
+  fromAddress?: string | null
   trigger?: string
   sentBy?: string
   sentAt?: string
