@@ -5,7 +5,7 @@ import type {
   SavedFilter,
 } from '../types/models'
 import type {
-  CpDocument, CpDocuments, CpProfile, CpProfileValues, CpDuplicateCheck, CpFieldChange, CpActivity, CpFollowUp, CpFollowUpSummary, CpFollowUpView,
+  CpDocument, CpDocuments, CpProfile, CpProfileValues, CpPricing, CpPricingValues, CpDuplicateCheck, CpFieldChange, CpActivity, CpFollowUp, CpFollowUpSummary, CpFollowUpView,
   CpCustomField, CpCustomFieldBody, CpCustomFieldType,
   CpImportPreview, CpImportResult, CpImportValidation, CpLeadDetail, CpLead, CpLeadListParams, CpLogBody, CpMessage, CpMessageOptions, CpMessagePreview,
   CpSendMessageBody, CpMeta, CpNote, CpSettings, CpSource, CpStage, CpChatMessage, CpWhatsAppChat,
@@ -129,6 +129,30 @@ export const consultantsApi = api.injectEndpoints({
       query: ({ id, body }) => ({ url: `${BASE}/leads/${id}/profile`, method: 'PUT', body }),
       invalidatesTags: (_r, error, { id }) =>
         error ? [] : [{ type: 'CpProfile', id }, { type: 'CpTimeline', id }, { type: 'CpHistory', id }],
+    }),
+    /** Pricing Structure: a partner's (own or the default), set / reset; and the default every partner follows */
+    cpPricing: build.query<ApiResponse<CpPricing>, string>({
+      query: (id) => `${BASE}/leads/${id}/pricing`,
+      providesTags: (_r, _e, id) => [{ type: 'CpPricing', id }],
+    }),
+    cpSavePricing: build.mutation<ApiResponse<CpPricing>, { id: string; body: CpPricingValues }>({
+      query: ({ id, body }) => ({ url: `${BASE}/leads/${id}/pricing`, method: 'PUT', body }),
+      invalidatesTags: (_r, error, { id }) =>
+        error ? [] : [{ type: 'CpPricing', id }, { type: 'CpTimeline', id }, { type: 'CpHistory', id }],
+    }),
+    cpResetPricing: build.mutation<ApiResponse<CpPricing>, string>({
+      query: (id) => ({ url: `${BASE}/leads/${id}/pricing`, method: 'DELETE' }),
+      invalidatesTags: (_r, error, id) =>
+        error ? [] : [{ type: 'CpPricing', id }, { type: 'CpTimeline', id }, { type: 'CpHistory', id }],
+    }),
+    cpDefaultPricing: build.query<ApiResponse<CpPricing>, void>({
+      query: () => `${BASE}/pricing/default`,
+      providesTags: [{ type: 'CpPricing', id: 'DEFAULT' }],
+    }),
+    cpSaveDefaultPricing: build.mutation<ApiResponse<CpPricing>, CpPricingValues>({
+      query: (body) => ({ url: `${BASE}/pricing/default`, method: 'PUT', body }),
+      // partners without their own pricing follow the default
+      invalidatesTags: (_r, error) => (error ? [] : ['CpPricing']),
     }),
     /** Channel Partners › Communication: the lead's messages, what Send message offers, the preview and the send. */
     cpMessages: build.query<ApiResponse<CpMessage[]>, string>({
@@ -406,6 +430,11 @@ export const {
   useCpSendCredentialsMutation,
   useCpProfileQuery,
   useCpSaveProfileMutation,
+  useCpPricingQuery,
+  useCpSavePricingMutation,
+  useCpResetPricingMutation,
+  useCpDefaultPricingQuery,
+  useCpSaveDefaultPricingMutation,
   useCpAssignMutation,
   useCpImportMutation,
   useCpImportPreviewMutation,

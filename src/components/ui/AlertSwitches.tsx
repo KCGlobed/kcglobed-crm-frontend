@@ -3,7 +3,7 @@ import { ALERT_CHANNELS } from '../../constants/alertChannels'
 import { cn } from '../../lib/utils'
 import type { MyAlerts } from '../../types/models'
 
-/** A user's Email / SMS / Push alert channels as three switch tiles (profile menu → My alerts, Users & Access form). */
+/** A user's Email / SMS / Push / Bell alert channels as four switch tiles (profile menu → My alerts, Users & Access form). */
 export function AlertSwitches({
   value,
   onToggle,
@@ -16,7 +16,7 @@ export function AlertSwitches({
   className?: string
 }) {
   return (
-    <div className={cn('grid grid-cols-3 gap-2', className)}>
+    <div className={cn('grid grid-cols-4 gap-1.5', className)}>
       {ALERT_CHANNELS.map((c) => {
         const on = value[c.key]
         const busy = pending === c.key

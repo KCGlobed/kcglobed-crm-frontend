@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Clock3,
   Handshake,
+  IndianRupee,
   Layers,
   MessageSquareText,
   LayoutDashboard,
@@ -56,6 +57,7 @@ export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
       { label: 'Partner Targets', path: '/app/consultants/targets', module: 'consultants.targets', icon: Target },
       { label: 'Partner Reports', path: '/app/consultants/reports', module: 'consultants.reports', icon: BarChart3 },
       { label: 'Lead Stages', path: '/app/consultants/stages', module: 'consultants.stages', icon: Layers },
+      { label: 'Default Pricing', path: '/app/consultants/pricing', module: 'consultants.pricing', icon: IndianRupee },
     ],
   },
   {

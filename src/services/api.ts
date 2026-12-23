@@ -139,6 +139,7 @@ const crmApi = createApi({
     'CpAutomations',
     'CpDocuments',
     'CpProfile',
+    'CpPricing',
     'CpFollowUps',
     'CpStages',
     'CpStageLog',

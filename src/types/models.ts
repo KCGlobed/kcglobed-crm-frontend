@@ -29,6 +29,7 @@ export type ModuleKey =
   | 'consultants.targets'
   | 'consultants.reports'
   | 'consultants.communication'
+  | 'consultants.pricing'
 
 export type ActionKey =
   | 'view'
@@ -60,11 +61,13 @@ export interface Ref {
 
 export type RoleKey = 'super_admin' | 'admin' | 'counsellor' | 'other'
 
-/** A user's alert channels (Users & Access form; a Super Admin's also in the profile menu); off = none of that channel's alerts reach them */
+/** A user's alert channels (Users & Access form; a Super Admin's also in the profile menu); off = none of that channel's alerts reach them, not even later */
 export interface MyAlerts {
   email: boolean
   sms: boolean
   push: boolean
+  /** off: nothing in the bell / View All */
+  bell: boolean
 }
 
 export interface User {

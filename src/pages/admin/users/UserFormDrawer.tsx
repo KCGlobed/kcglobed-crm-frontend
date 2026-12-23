@@ -69,7 +69,7 @@ const schema = z.object({
   isActive: z.boolean().optional(),
   receivesLeads: z.boolean().optional(),
   isSuperAdmin: z.boolean().optional(),
-  alerts: z.object({ email: z.boolean(), sms: z.boolean(), push: z.boolean() }),
+  alerts: z.object({ email: z.boolean(), sms: z.boolean(), push: z.boolean(), bell: z.boolean() }),
 })
 type FormValues = z.infer<typeof schema>
 
@@ -161,7 +161,7 @@ export function UserFormDrawer({ open, onClose, user }: { open: boolean; onClose
       isActive: user?.isActive ?? true,
       receivesLeads: user?.receivesLeads ?? true, // shown checked for a new counsellor
       isSuperAdmin: user?.isSuperAdmin ?? false,
-      alerts: user?.alerts ?? { email: true, sms: true, push: true },
+      alerts: { email: true, sms: true, push: true, bell: true, ...user?.alerts },
     },
   })
   const [role, isSuperAdminChecked, alerts] = useWatch({ control, name: ['role', 'isSuperAdmin', 'alerts'] })
@@ -443,7 +443,7 @@ export function UserFormDrawer({ open, onClose, user }: { open: boolean; onClose
           )}
         </FieldGroup>
 
-        <FieldGroup title="Alerts">
+        <FieldGroup title="Alerts" description="Off: that channel gets nothing, now or later. All four off: no alert reaches this user at all.">
           <div className="flex flex-wrap gap-2">
             {ALERT_CHANNELS.map((c) => {
               const on = alerts[c.key]
