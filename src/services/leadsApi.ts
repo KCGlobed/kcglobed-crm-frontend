@@ -100,6 +100,15 @@ export const leadsApi = api.injectEndpoints({
     getLead: build.query<ApiResponse<Lead>, string>({
       query: (id) => `/leads/${id}`,
       providesTags: (_r, _e, id) => [{ type: 'Lead', id }],
+      // opening a lead takes its re-enquiries off the caller's red strip
+      async onQueryStarted(_id, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled
+          dispatch(api.util.invalidateTags(['Strip']))
+        } catch {
+          // not opened: the strip stays as it is
+        }
+      },
     }),
     createLead: build.mutation<ApiResponse<Lead>, Record<string, unknown>>({
       query: (body) => ({ url: '/leads', method: 'POST', body }),

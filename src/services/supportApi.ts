@@ -78,6 +78,35 @@ export interface SupportListArgs {
   dateTo?: string
 }
 
+/** One line of the red strip: a re-enquiry on the caller's lead, or a mail from one of their leads. */
+export interface StripRow {
+  _id: string
+  text: string
+  at: string
+  leadNo?: string
+  name?: string | null
+  firmName?: string | null
+  stage?: string | null
+  /** a student lead */
+  leadId?: string
+  /** a partner (Channel Partners) lead */
+  consultantLeadId?: string
+  // re-enquiry
+  source?: string | null
+  count?: number | null
+  // mail
+  emailId?: string
+  from?: string | null
+  subject?: string | null
+  kind?: 'reply' | 'new' | null
+}
+
+export interface StripSummary {
+  total: number
+  reEnquiries: { count: number; rows: StripRow[] }
+  emails: { count: number; rows: StripRow[] }
+}
+
 const clean = (params: object) => Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))
 
 /** Support: the mail the support mailboxes receive, a tab per kind of sender. Attachments download via lib/download. */
@@ -87,6 +116,10 @@ export const supportApi = api.injectEndpoints({
       query: () => '/support/summary',
       providesTags: ['Support'],
     }),
+    strip: build.query<ApiResponse<StripSummary>, void>({
+      query: () => '/support/strip',
+      providesTags: ['Strip'],
+    }),
     listSupportEmails: build.query<ApiListResponse<SupportEmailRow>, SupportListArgs>({
       query: (args) => ({ url: '/support/emails', params: clean(args) }),
       providesTags: ['Support'],
@@ -94,6 +127,15 @@ export const supportApi = api.injectEndpoints({
     supportEmail: build.query<ApiResponse<SupportEmailDetail>, string>({
       query: (id) => `/support/emails/${id}`,
       providesTags: (_r, _e, id) => [{ type: 'Support', id }],
+      // opening a mail takes it off the caller's red strip
+      async onQueryStarted(_id, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled
+          dispatch(api.util.invalidateTags(['Strip']))
+        } catch {
+          // not opened: the strip stays as it is
+        }
+      },
     }),
     markSupportEmail: build.mutation<ApiResponse<{ _id: string; isRead: boolean }>, { id: string; read: boolean }>({
       query: ({ id, read }) => ({ url: `/support/emails/${id}/read`, method: 'POST', body: { read } }),
@@ -120,6 +162,7 @@ export const supportApi = api.injectEndpoints({
 
 export const {
   useSupportSummaryQuery,
+  useStripQuery,
   useListSupportEmailsQuery,
   useSupportEmailQuery,
   useMarkSupportEmailMutation,

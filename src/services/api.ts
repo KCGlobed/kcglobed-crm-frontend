@@ -87,6 +87,7 @@ const crmApi = createApi({
     'Me',
     'Support',
     'SupportMailboxes',
+    'Strip',
     'Leads',
     'Lead',
     'LeadNotes',
