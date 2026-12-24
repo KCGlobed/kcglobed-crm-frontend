@@ -6,10 +6,10 @@ import {
   ClipboardList,
   Clock3,
   Handshake,
-  IndianRupee,
   Layers,
   MessageSquareText,
   LayoutDashboard,
+  LifeBuoy,
   Settings2,
   ShieldCheck,
   Shuffle,
@@ -46,6 +46,8 @@ export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
       { label: 'Follow-ups', path: '/app/tasks', module: 'tasks', icon: CalendarClock },
       { label: 'Target Manager', path: '/app/targets', module: 'targets', icon: Target },
       { label: 'Reports', path: '/app/reports', module: 'reports', icon: BarChart3 },
+      // the mail that comes into the support mailboxes (replies and new mails), matched to the leads
+      { label: 'Support', path: '/app/support', module: 'support', icon: LifeBuoy },
     ],
   },
   {
@@ -56,8 +58,8 @@ export const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
       { label: 'Partner Follow-ups', path: '/app/consultants/follow-ups', module: 'consultants.follow_ups', icon: CalendarCheck },
       { label: 'Partner Targets', path: '/app/consultants/targets', module: 'consultants.targets', icon: Target },
       { label: 'Partner Reports', path: '/app/consultants/reports', module: 'consultants.reports', icon: BarChart3 },
-      { label: 'Lead Stages', path: '/app/consultants/stages', module: 'consultants.stages', icon: Layers },
-      { label: 'Default Pricing', path: '/app/consultants/pricing', module: 'consultants.pricing', icon: IndianRupee },
+      // also Default Pricing as one of its tabs: shown to those with Pricing Structure only, too
+      { label: 'Lead Stages', path: '/app/consultants/stages', module: 'consultants.stages', or: { module: 'consultants.pricing' }, icon: Layers },
     ],
   },
   {

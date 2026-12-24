@@ -44,6 +44,17 @@ export const MODULES: { key: ModuleKey; label: string; slice1: boolean; children
       { key: 'consultants.pricing', label: 'Pricing Structure' },
     ],
   },
+  {
+    // the mail the support mailboxes receive: a part per tab (none ticked: View on Support shows all three)
+    key: 'support',
+    label: 'Support',
+    slice1: true,
+    children: [
+      { key: 'support.students', label: 'Student Leads' },
+      { key: 'support.partners', label: 'Partner Leads' },
+      { key: 'support.others', label: 'Others' },
+    ],
+  },
 ]
 
 export const ACTIONS: { key: ActionKey; label: string }[] = [

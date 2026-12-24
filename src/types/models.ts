@@ -30,6 +30,10 @@ export type ModuleKey =
   | 'consultants.reports'
   | 'consultants.communication'
   | 'consultants.pricing'
+  | 'support'
+  | 'support.students'
+  | 'support.partners'
+  | 'support.others'
 
 export type ActionKey =
   | 'view'
@@ -517,7 +521,8 @@ export interface Notification {
     /** Channel Partners: a scheduled report that could not be sent (opens its Send history) */
     cpReportRunId?: string
     /** a Channel Partners bulk send that finished (Partner Communication) */
-    cpCampaignId?: string
+    cpCampaignId?: string    /** support_email: the mail in Support */
+    supportEmailId?: string
   }
   readAt?: string | null
   createdAt: string
