@@ -26,8 +26,9 @@ import { CP_LEADS_PATH, CP_STAGE_TYPES } from './cpShared'
 import { CpStageFormDrawer } from './CpStageFormDrawer'
 import { CpTabs } from './CpTabs'
 import { CpCustomFieldsTab } from './CpCustomFieldsTab'
+import { CpDefaultPricingTab } from './CpPricing'
 
-type TabKey = 'stages' | 'attempts' | 'support' | 'sources' | 'custom' | 'log'
+type TabKey = 'stages' | 'attempts' | 'support' | 'sources' | 'custom' | 'pricing' | 'log'
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'stages', label: 'Stages' },
@@ -35,6 +36,8 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'support', label: 'Support handover' },
   { key: 'sources', label: 'Sources' },
   { key: 'custom', label: 'Custom Fields' },
+  // its own permission (Channel Partners › Pricing Structure): shown only to those who have it
+  { key: 'pricing', label: 'Default Pricing' },
   { key: 'log', label: 'Change log' },
 ]
 
@@ -922,9 +925,13 @@ function LogTab() {
 export default function CpStagesPage() {
   const me = useCurrentUser()
   const canEdit = can(me, 'consultants.stages', 'edit')
+  const canStages = can(me, 'consultants.stages', 'view')
+  const canPricing = can(me, 'consultants.pricing', 'view')
+  // Pricing-only users (no View on Lead Stages) see just the Default Pricing tab
+  const tabs = TABS.filter((t) => (t.key === 'pricing' ? canPricing : canStages))
   const [params, setParams] = useSearchParams()
   const requested = params.get('tab')
-  const tab: TabKey = TABS.find((t) => t.key === requested)?.key ?? 'stages'
+  const tab: TabKey = tabs.find((t) => t.key === requested)?.key ?? tabs[0]?.key ?? 'stages'
 
   return (
     <>
@@ -933,21 +940,21 @@ export default function CpStagesPage() {
         description="The stages, sub-stages and rules the partnership team works leads through."
         breadcrumbs={[{ label: 'Channel Partners', to: CP_LEADS_PATH }, { label: 'Lead Stages' }]}
       />
-      <div role="note" className="mb-4 flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs leading-5 text-sky-800">
+      {tab !== 'pricing' && <div role="note" className="mb-4 flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs leading-5 text-sky-800">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
         <span>
           These stages are only for Channel Partners. Student stages are managed in Masters and are never changed here. A stage used on a lead
           can be deactivated but not deleted; renames show on past records too.
           {!canEdit && <b className="font-semibold"> You can view these settings; changing them needs Edit on Channel Partners › Lead Stages.</b>}
         </span>
-      </div>
+      </div>}
       <CpTabs
         testIdPrefix="cp-tab"
-        tabs={TABS}
+        tabs={tabs}
         active={tab}
         onChange={(key) => {
           const next = new URLSearchParams(params)
-          if (key === 'stages') next.delete('tab')
+          if (key === tabs[0]?.key) next.delete('tab')
           else next.set('tab', key)
           setParams(next, { replace: true })
         }}
@@ -958,6 +965,7 @@ export default function CpStagesPage() {
         {tab === 'support' && <SupportTab canEdit={canEdit} />}
         {tab === 'sources' && <SourcesTab canEdit={canEdit} />}
         {tab === 'custom' && <CpCustomFieldsTab canEdit={canEdit} />}
+        {tab === 'pricing' && <CpDefaultPricingTab />}
         {tab === 'log' && <LogTab />}
       </div>
     </>

@@ -95,6 +95,29 @@ export interface EmailCredits extends ChannelCreditsBase {
   all24h?: number
   /** the last 24 h and today per mailbox; mailbox null = emails sent before each email kept its From */
   byMailbox?: { mailbox: string | null; current: boolean; last24h: number; today: number }[]
+  /** 'microsoft': used24h / left are the mailbox's real sends (its Sent Items); 'crm': only what the CRM sent */
+  source?: 'microsoft' | 'crm'
+  /** the CRM's own emails from the current mailbox in the last 24 h */
+  crm24h?: number
+  /** Microsoft's count per mailbox (Sent Items, recipients To + Cc + Bcc): the current one first */
+  microsoft?: MailboxUsage[]
+  /** a mailbox's first count from Microsoft is still running: ask again in a few seconds */
+  pending?: boolean
+}
+export interface MailboxUsage {
+  mailbox: string
+  current: boolean
+  recipients24h?: number
+  messages24h?: number
+  recipientsToday?: number
+  messagesToday?: number
+  left?: number | null
+  /** when the oldest send leaves the 24-hour window: room comes back from then */
+  nextFreeAt?: string | null
+  checkedAt?: string
+  error?: string | null
+  /** the first count is still running (in the background) */
+  pending?: boolean
 }
 export interface CreditsOverview {
   sms: SmsCredits

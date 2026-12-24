@@ -85,6 +85,8 @@ const crmApi = createApi({
   baseQuery: baseQueryWithReauth,
   tagTypes: [
     'Me',
+    'Support',
+    'SupportMailboxes',
     'Leads',
     'Lead',
     'LeadNotes',
