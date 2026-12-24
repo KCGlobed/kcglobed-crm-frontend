@@ -163,6 +163,8 @@ export function MessageAuditDetail({ entry }: { entry: AuditLogEntry }) {
   const error = message?.error ?? snap.error
   const inbound = snap.direction === 'in'
   const providerMessageId = message?.providerMessageId ?? snap.providerMessageId
+  // email: the mailbox it went out from (MAIL_FROM when it was sent); none on emails from before it was kept
+  const fromAddress = message?.fromAddress ?? snap.fromAddress
   return (
     <div className="space-y-4 text-xs">
       <div className="flex flex-wrap items-center gap-2">
@@ -191,6 +193,11 @@ export function MessageAuditDetail({ entry }: { entry: AuditLogEntry }) {
           <TemplateLine template={message?.templateDetail ?? snap.template} />
         </Fact>
         {snap.campaign && <Fact label="Bulk send">{snap.campaign.name}</Fact>}
+        {!inbound && snap.channel === 'email' && (
+          <Fact label="Sent from (mailbox)">
+            {fromAddress ?? <span className="text-slate-400">Not recorded (sent before the mailbox was kept)</span>}
+          </Fact>
+        )}
         <Fact label="Gateway">
           {snap.provider ?? message?.provider ?? '—'}
           {providerMessageId ? <span className="block break-all text-slate-400">id {providerMessageId}</span> : null}
@@ -497,6 +504,7 @@ function Recipients({ campaignId, channel, reasons }: { campaignId: string; chan
                       <p className="mt-1 text-[11px] text-slate-400">
                         Gateway {r.provider ?? '—'}
                         {r.providerMessageId ? ` · id ${r.providerMessageId}` : ''}
+                        {r.fromAddress ? ` · from ${r.fromAddress}` : ''}
                       </p>
                     </td>
                   </tr>

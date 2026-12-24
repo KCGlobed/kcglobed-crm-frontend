@@ -87,6 +87,14 @@ export interface EmailCredits extends ChannelCreditsBase {
   perMinute: number
   sender: string
   host: string | null
+  /** the mailbox MAIL_FROM sends from now: the figures above are its own (Office 365's limit is per mailbox) */
+  mailbox?: string | null
+  /** every mailbox together */
+  allToday?: number
+  allMonth?: number
+  all24h?: number
+  /** the last 24 h and today per mailbox; mailbox null = emails sent before each email kept its From */
+  byMailbox?: { mailbox: string | null; current: boolean; last24h: number; today: number }[]
 }
 export interface CreditsOverview {
   sms: SmsCredits
