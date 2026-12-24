@@ -45,6 +45,9 @@ import { useQueueForDialerMutation } from '../../services/telephonyApi'
 
 /** URL params that are not lead filters: paging, sorting, the dashboard's `from` marker and the name a
  * Target Manager link carries for its chip */
+const PAGE_SIZES = [25, 50, 100, 250, 500, 1000]
+/** the backend queues at most this many leads per Progressive call */
+const MAX_PROGRESSIVE = 500
 const LIST_KEYS = ['page', 'page_size', 'sort_by', 'sort_order', 'from', 'target_label', 'an_title']
 // HIDDEN for now: filter fields the backend offers but the panel leaves out.
 // - tag: no screen assigns tags to leads yet
@@ -119,6 +122,7 @@ export default function LeadsListPage() {
   const [savedOpen, setSavedOpen] = useState(false)
   const [filterName, setFilterName] = useState('')
   const [selected, setSelected] = useState<string[]>([])
+  const selectedSet = useMemo(() => new Set(selected), [selected])
   const [allMatching, setAllMatching] = useState(false)
   const [bulkAction, setBulkAction] = useState<'assign' | 'sms' | 'email' | 'whatsapp' | null>(null)
 
@@ -148,7 +152,8 @@ export default function LeadsListPage() {
   // refreshed every 30 s (and on returning to the tab): the filters live in the URL, so each refresh re-runs the same
   // query, and selection / open panels are local state that a refresh doesn't touch
   const { data, currentData, isLoading, isFetching, isError, error, refetch } = useListLeadsQuery(query, {
-    pollingInterval: 30_000,
+    // big pages (250+) are heavy to load, so they refresh every 2 minutes instead
+    pollingInterval: query.page_size && query.page_size > 100 ? 120_000 : 30_000,
     skipPollingIfUnfocused: true,
     refetchOnFocus: true,
   })
@@ -197,7 +202,7 @@ export default function LeadsListPage() {
   const conditions = parseConditions(params.get('filters'))
   const total = data?.pagination.total_results ?? 0
   const pageIds = data?.data.map((l) => l._id) ?? []
-  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id))
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedSet.has(id))
 
   const clearSelection = () => {
     setSelected([])
@@ -332,7 +337,7 @@ export default function LeadsListPage() {
       <span onClick={(e) => e.stopPropagation()}>
         <Checkbox
           aria-label={`Select ${l.leadNo}`}
-          checked={allMatching || selected.includes(l._id)}
+          checked={allMatching || selectedSet.has(l._id)}
           onChange={(e) => {
             setAllMatching(false)
             setSelected((s) => (e.target.checked ? [...s, l._id] : s.filter((id) => id !== l._id)))
@@ -351,7 +356,7 @@ export default function LeadsListPage() {
   const visibleColumns = columnPrefs.visibleKeys.map((key) => leadColumns.find((c) => c.key === key)!).filter(Boolean)
   const columns = [...(canBulk ? [selectColumn] : []), ...visibleColumns, ...(canCall ? [actionsColumn] : [])]
   // "Start calling": the selected leads, else this page, one after the other (each opens with ?dial=1)
-  const callableIds = (selected.length ? (data?.data.filter((l) => selected.includes(l._id)) ?? []) : (data?.data ?? [])).map((l) => l._id)
+  const callableIds = (selected.length ? (data?.data.filter((l) => selectedSet.has(l._id)) ?? []) : (data?.data ?? [])).map((l) => l._id)
   const startCalling = () => {
     const first = startQueue(callableIds, smart ? smartLabel(smart) : params.get('search') ? 'search' : undefined)
     if (!first) return toast.error('No leads to call')
@@ -647,8 +652,8 @@ export default function LeadsListPage() {
                 size="sm"
                 variant="secondary"
                 loading={queueing}
-                disabled={allMatching}
-                title={allMatching ? 'Select the leads on this page (up to 500) to call them one by one' : 'Your dialer calls these leads one after the other — the next starts when a call ends'}
+                disabled={allMatching || selected.length > MAX_PROGRESSIVE}
+                title={allMatching || selected.length > MAX_PROGRESSIVE ? `Select up to ${MAX_PROGRESSIVE} leads to call them one by one` : 'Your dialer calls these leads one after the other — the next starts when a call ends'}
                 onClick={onAutoDialFirst}
               >
                 <Headset className="h-3.5 w-3.5" /> Progressive call
@@ -707,9 +712,15 @@ export default function LeadsListPage() {
         sortOrder={query.sort_order}
         onSort={onSort}
         pagination={data?.pagination}
-        pageSizes={[25, 50, 100]}
+        pageSizes={PAGE_SIZES}
         onPageChange={(page) => setParam('page', page)}
-        onPageSizeChange={(size) => setParam('page_size', size)}
+        onPageSizeChange={(size) => {
+          // back to page 1: the current page number may not exist at the new size
+          const next = new URLSearchParams(params)
+          next.set('page_size', String(size))
+          next.set('page', '1')
+          setParams(next, { replace: true })
+        }}
         onRowClick={(l) => navigate(`/app/leads/${l._id}`)}
         rowClassName={(l) => (l.isOverdue ? 'bg-red-50/40 [&>td:first-child]:shadow-[inset_3px_0_0_var(--danger)]' : undefined)}
       />
