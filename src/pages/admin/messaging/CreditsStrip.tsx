@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { Mail, MessageCircle, MessageSquareText, RefreshCw, type LucideIcon } from 'lucide-react'
 import { Badge } from '../../../components/ui/Badge'
 import { Skeleton } from '../../../components/ui/feedback'
@@ -17,7 +17,53 @@ import {
 
 const num = (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString('en-IN'))
 
-/** The email card counts the mailbox MAIL_FROM sends from now; the other mailboxes' sends are listed under it. */
+/**
+ * The email card's lines. With Microsoft Graph: the current mailbox's real sends (Sent Items) — Office 365 counts
+ * every mail it sent, not only the CRM's — then the other mailboxes'. Without it: the CRM's own count per mailbox.
+ */
+function emailLines(email: CreditsOverview['email']): ReactNode[] {
+  const ms = email.microsoft ?? []
+  const current = ms.find((m) => m.current)
+  if (email.source === 'microsoft' && current) {
+    const lines: ReactNode[] = [
+      `From: ${email.sender}`,
+      `Microsoft (Sent Items), last 24 h: ${num(current.recipients24h)} recipients · ${num(current.messages24h)} mails`,
+      `Today: ${num(current.recipientsToday)} recipients`,
+      <span key="crm" className="text-slate-500">
+        Sent by the CRM: {num(email.crm24h)} in last 24 h · {num(email.sentToday)} today · {num(email.sentMonth)} this month
+      </span>,
+    ]
+    if (current.nextFreeAt && (current.left ?? 0) < email.limit) {
+      lines.push(<span key="free" className="text-xs text-slate-500">Room starts coming back {formatDateTime(current.nextFreeAt)}</span>)
+    }
+    for (const m of ms.filter((x) => !x.current)) {
+      lines.push(
+        <span key={m.mailbox} className="block truncate text-xs text-slate-400" title={m.error ?? m.mailbox}>
+          {m.mailbox}: {m.pending ? 'counting…' : m.error ? 'could not be read' : `${num(m.recipients24h)} in last 24 h · ${num(m.left)} left`}
+        </span>
+      )
+    }
+    return lines
+  }
+  const failed = ms.find((m) => m.current && m.error)
+  const counting = ms.find((m) => m.current && m.pending)
+  return [
+    `From: ${email.sender}`,
+    `Sent in last 24 h: ${num(email.used24h)} (by the CRM)`,
+    `Sent today: ${num(email.sentToday)} · this month: ${num(email.sentMonth)}`,
+    counting && (
+      <span key="ms-pending" className="text-xs text-brand-700">Counting this mailbox's sends from Microsoft…</span>
+    ),
+    failed && (
+      <span key="ms-error" className="text-xs text-amber-700" title={failed.error ?? undefined}>
+        Microsoft's count could not be read: only the CRM's own emails are counted
+      </span>
+    ),
+    ...otherMailboxes(email),
+  ]
+}
+
+/** Without Graph: the other mailboxes the CRM sent from, under the current one. */
 function otherMailboxes(email: CreditsOverview['email']): ReactNode[] {
   const others = (email.byMailbox ?? []).filter((b) => !b.current && (b.last24h || b.today))
   if (!others.length) return []
@@ -140,14 +186,10 @@ function Cards({ data }: { data: CreditsOverview }) {
         title="Email (Office 365)"
         tone={email.status}
         badge={<StatusBadge status={email.status} low="Limit almost used" />}
-        big={email.status === 'unavailable' ? 'N/A' : `${num(email.left)} of ${num(email.limit)} left today`}
+        big={email.status === 'unavailable' ? 'N/A' : `${num(email.left)} of ${num(email.limit)} left now`}
         sub={`Daily limit of this mailbox, rolling 24 hours · no monthly cap · ${email.perMinute} per minute`}
-        lines={[
-          `From: ${email.sender}`,
-          `Sent in last 24 h: ${num(email.used24h)}`,
-          `Sent today: ${num(email.sentToday)} · this month: ${num(email.sentMonth)}`,
-          ...otherMailboxes(email),
-        ]}
+        lines={emailLines(email)}
+        checkedAt={email.source === 'microsoft' ? email.checkedAt : undefined}
         note={email.status === 'unavailable' ? email.note : null}
       />
     </div>
@@ -159,6 +201,13 @@ export function CreditsStrip() {
   const [refresh, { data: fresh, isFetching: refreshing }] = useLazyMessagingCreditsQuery()
   // after Refresh, the providers' new answer (it is cached under its own args)
   const overview = fresh?.data ?? data?.data
+  // Microsoft's first count of a mailbox runs in the background: ask again until it is there
+  const pending = !!overview?.email.pending
+  useEffect(() => {
+    if (!pending) return
+    const timer = setTimeout(() => refresh({ refresh: false }), 8000)
+    return () => clearTimeout(timer)
+  }, [pending, overview, refresh])
   return (
     <section className="mb-4 mt-4">
       <div className="mb-2 flex items-center justify-between">

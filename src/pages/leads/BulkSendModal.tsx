@@ -3,7 +3,8 @@ import { toast } from 'sonner'
 import { useCreateCampaignMutation, useListMessageTemplatesQuery, useMessagingOptionsQuery } from '../../services/messagingApi'
 import { Modal } from '../../components/ui/Modal'
 import { Button } from '../../components/ui/Button'
-import { FormField, Input, Select } from '../../components/ui/fields'
+import { FormField, Input } from '../../components/ui/fields'
+import { SearchSelect } from '../../components/ui/SearchSelect'
 import { parseApiError } from '../../lib/utils'
 import { EmailPreview } from '../../components/email/EmailPreview'
 import { AttachmentList } from '../../components/email/AttachmentList'
@@ -165,14 +166,18 @@ export function BulkSendModal({
             required
             hint={channel === 'sms' ? 'Only DLT-approved templates are listed' : channel === 'whatsapp' ? 'Only templates Meta approved are listed' : undefined}
           >
-            <Select value={template} onChange={(e) => choose(e.target.value)}>
-              <option value="">Choose…</option>
-              {templates?.data.filter(waSendable).map((t) => (
-                <option key={t._id} value={t._id}>
-                  {sendOptionLabel(t)}
-                </option>
-              ))}
-            </Select>
+            <SearchSelect
+              ariaLabel={`${label} template`}
+              searchPlaceholder={`Search ${label} templates…`}
+              // the second line is searched too: the message text (SMS / WhatsApp) or the subject (email)
+              options={(templates?.data ?? []).filter(waSendable).map((t) => ({
+                value: t._id,
+                label: sendOptionLabel(t),
+                hint: (templated ? t.body : t.subject) || undefined,
+              }))}
+              value={template}
+              onChange={choose}
+            />
           </FormField>
           <DltVariableFields variables={variables} errors={errors} onChange={setVariable} perRecipient markers={channel === 'sms' ? dltMarkers(chosen?.body) : undefined} />
           {chosen && (

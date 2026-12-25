@@ -10,6 +10,7 @@ import {
   Hourglass,
   Inbox,
   Languages,
+  Mail,
   MessageCircle,
   PhoneIncoming,
   PhoneMissed,
@@ -47,6 +48,8 @@ export const NOTIFICATION_ICONS: Record<string, { icon: typeof Bell; className: 
   integration_error: { icon: PlugZap, className: 'bg-red-50 text-red-600' },
   incoming_call: { icon: PhoneIncoming, className: 'bg-emerald-50 text-emerald-700' },
   missed_call: { icon: PhoneMissed, className: 'bg-red-50 text-red-600' },
+  // Support: a lead emailed one of the support mailboxes
+  support_email: { icon: Mail, className: 'bg-indigo-50 text-indigo-600' },
   system: { icon: Sparkles, className: 'bg-slate-100 text-slate-500' },
 }
 
@@ -56,7 +59,8 @@ export function useOpenNotification() {
   return useCallback(
     (n: CrmNotification) => {
       // a WhatsApp reply opens the lead's chat; a message from a number not in the CRM, its Activity Log entries
-      if (n.type === 'whatsapp_reply' && n.data?.leadId) navigate(`/app/leads/${n.data.leadId}?tab=whatsapp`)
+      if (n.type === 'support_email' && n.data?.supportEmailId) navigate(`/app/support?email=${n.data.supportEmailId}`)
+      else if (n.type === 'whatsapp_reply' && n.data?.leadId) navigate(`/app/leads/${n.data.leadId}?tab=whatsapp`)
       else if (n.type === 'consultant_whatsapp' && n.data?.consultantLeadId)
         navigate(`/app/consultants/leads/${n.data.consultantLeadId}?tab=whatsapp`)
       else if (n.type === 'whatsapp_unknown') navigate('/app/admin/audit?tab=communications&action=whatsapp_unknown_reply')

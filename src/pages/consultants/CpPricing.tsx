@@ -12,10 +12,8 @@ import { Button } from '../../components/ui/Button'
 import { Drawer } from '../../components/ui/Drawer'
 import { FieldGroup, FormField, Input } from '../../components/ui/fields'
 import { ConfirmDialog, ErrorState, Skeleton } from '../../components/ui/feedback'
-import { PageHeader } from '../../components/ui/misc'
 import { cn, formatDate, formatDateTime, parseApiError } from '../../lib/utils'
 import type { CpPricing, CpPricingValues } from '../../types/consultants'
-import { CP_LEADS_PATH } from './cpShared'
 
 /**
  * Pricing Structure: the payout per admission GCC School gives a partner, by programme, and its terms. Every partner
@@ -190,9 +188,10 @@ export function PricingTab({ leadId }: { leadId: string }) {
   )
 }
 
-// ---------------------------------------------------------------- the default (Channel Partners › Default Pricing)
+// ---------------------------------------------------------------- the default (Channel Partners › Lead Stages › Default Pricing)
 
-export default function CpDefaultPricingPage() {
+/** The Default Pricing tab of Channel Partners › Lead Stages (it needs View on Channel Partners › Pricing Structure). */
+export function CpDefaultPricingTab() {
   const { data, isLoading, isError, error, refetch } = useCpDefaultPricingQuery()
   const [editing, setEditing] = useState(false)
   const [save, { isLoading: saving }] = useCpSaveDefaultPricingMutation()
@@ -200,11 +199,9 @@ export default function CpDefaultPricingPage() {
 
   return (
     <>
-      <PageHeader
-        title="Default Pricing"
-        description="The pricing every Channel Partner follows until their own is set on the lead's Pricing Structure tab."
-        breadcrumbs={[{ label: 'Channel Partners', to: CP_LEADS_PATH }, { label: 'Default Pricing' }]}
-      />
+      <p className="mb-3 text-sm text-slate-500">
+        The pricing every Channel Partner follows until their own is set on the lead's Pricing Structure tab.
+      </p>
       {isLoading ? (
         <Skeleton className="h-72 w-full" />
       ) : isError || !pricing ? (
